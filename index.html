@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#97A5B3">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1A2D45">
+<meta name="description" content="Secret Santa sign-up and status board for the transmission group.">
+<title>Secret Substation</title>
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<link rel="stylesheet" href="css/app.css">
+<script src="config.js"></script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="top-band">
+    <a class="brand" href="#/" aria-label="Secret Substation">
+      <img class="brand-icon" src="assets/icon.svg" alt="" width="36" height="36">
+      <span class="brand-name">Secret Substation</span>
+    </a>
+    <nav class="top-actions" aria-label="Site">
+      <button type="button" class="btn btn-band" id="about-button">About</button>
+      <a class="btn btn-band" id="admin-button" href="#/admin" hidden>Admin</a>
+      <a class="btn btn-primary" id="account-button" href="#/signin" hidden>Sign in</a>
+    </nav>
+  </div>
+  <div class="lights" aria-hidden="true"></div>
+</header>
+<main id="view" tabindex="-1"></main>
+<noscript><p class="noscript">Secret Substation needs JavaScript turned on.</p></noscript>
+</body>
+</html>

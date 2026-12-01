@@ -1,0 +1,7 @@
+// A breaker-style status lamp. Kinds: on (green, connected), wait (amber), off (gray), red.
+import { h } from '../dom.js';
+
+export function lamp(kind, index) {
+  const style = index === undefined ? undefined : { '--i': Math.min(index, 30) };
+  return h('span', { class: `lamp lamp-${kind}`, 'aria-hidden': 'true', style });
+}
