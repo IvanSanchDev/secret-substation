@@ -26,6 +26,9 @@ function append(el, children) {
   }
 }
 
+// "1 Node", "3 Nodes": a count and a word that takes an "s" when the count is not 1.
+export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 // Replaces an element's children (same rules as h).
 export function fill(el, ...children) {
   el.replaceChildren();
@@ -33,23 +36,31 @@ export function fill(el, ...children) {
   return el;
 }
 
-// Disables the button and shows a busy label until the promise settles, so a second
-// click cannot send the request twice. Returns the promise's result.
-export async function busy(button, promise, label = 'Working...') {
-  const text = button.textContent;
-  const wasDisabled = button.disabled;
-  button.style.minWidth = `${button.offsetWidth}px`;
-  button.disabled = true;
-  button.setAttribute('aria-busy', 'true');
-  button.textContent = label;
-  try {
-    return await promise;
-  } finally {
-    button.textContent = text;
-    button.disabled = wasDisabled;
-    button.removeAttribute('aria-busy');
-    button.style.minWidth = '';
-  }
+// One per screen. The returned function runs one request from a button: it disables the button,
+// shows a busy label and holds its width until the request settles, and returns the result (a
+// failure is thrown on to the caller). While any request from the same screen is running, a
+// further call returns undefined without starting `run`, so a double click sends one request.
+export function screenBusy() {
+  let running = false;
+  return async function busy(button, run, label = 'Working...') {
+    if (running) return undefined;
+    running = true;
+    const text = button.textContent;
+    const wasDisabled = button.disabled;
+    button.style.minWidth = `${button.offsetWidth}px`;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    button.textContent = label;
+    try {
+      return await run();
+    } finally {
+      button.textContent = text;
+      button.disabled = wasDisabled;
+      button.removeAttribute('aria-busy');
+      button.style.minWidth = '';
+      running = false;
+    }
+  };
 }
 
 // Shows a status message in a note element: class "note" plus an optional tone

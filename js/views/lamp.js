@@ -1,4 +1,5 @@
-// A breaker-style status lamp. Kinds: on (green, connected), wait (amber), off (gray), red.
+// A breaker-style status lamp. Kinds: on (green, connected), wait (amber), off (gray), red,
+// yellow (In Transmission) and rainbow (Received: a moving Christmas rainbow with a neon glow).
 import { h } from '../dom.js';
 
 export function lamp(kind, index) {

@@ -1,5 +1,6 @@
 // Talks to the Worker. Adds the grid code and sign-in token from the store.
 import * as store from './store.js';
+import { MESSAGES } from './messages.js';
 
 export class ApiError extends Error {
   constructor(status, code, data = {}) {
@@ -32,7 +33,7 @@ function handle(err, { sentStoredCode, sentToken }) {
   } else if (err.code === 'not_signed_in') {
     store.clearSession();
     err.handled = true;
-    handlers.signin(sentToken ? 'Please sign in again.' : '');
+    handlers.signin(sentToken ? MESSAGES.not_signed_in : '');
   }
   return err;
 }
@@ -82,8 +83,3 @@ export const api = {
   del: (path, opts) => request('DELETE', path, undefined, opts),
 };
 
-// Plain words for errors that any screen can meet.
-export function errorText(err) {
-  if (err && err.code === 'offline') return 'Cannot reach the grid. Check your connection and try again.';
-  return 'Something went wrong on the grid. Try again in a moment.';
-}

@@ -1,6 +1,7 @@
 // The grid code gate: asked once per browser before anything else shows.
-import { h, busy, setNote } from '../dom.js';
-import { api, errorText } from '../api.js';
+import { h, screenBusy, setNote } from '../dom.js';
+import { api } from '../api.js';
+import { messageFor } from '../messages.js';
 import { cleanGridCode, LIMITS } from '../limits.js';
 import * as store from '../store.js';
 import { lamp } from './lamp.js';
@@ -19,6 +20,7 @@ export function renderGate({ note, onConnected }) {
   const button = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Connect');
   const status = h('span', { id: 'gate-status', class: 'note', 'aria-live': 'polite' });
 
+  const busy = screenBusy();
   const show = (text, tone) => setNote(status, text, tone);
   if (note) show(note, 'caution');
 
@@ -32,15 +34,15 @@ export function renderGate({ note, onConnected }) {
       return;
     }
     show('');
+    let board;
     try {
-      await busy(button, api.get('/api/board', { gridCode: code.value }), 'Connecting...');
+      board = await busy(button, () => api.get('/api/board', { gridCode: code.value }), 'Connecting...');
     } catch (err) {
-      show(err.code === 'bad_grid_code'
-        ? 'That grid code does not match. Check the invite, or ask an admin.'
-        : errorText(err), 'error');
+      show(messageFor(err), 'error');
       input.select();
       return;
     }
+    if (!board) return; // a request from this screen was already running
     store.set('gridCode', code.value);
     onConnected();
   }

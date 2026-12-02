@@ -1,34 +1,41 @@
 // Your switchboard: answer Yes or No, enter nameplate data and a point of delivery, review it.
-import { h, fill, busy, setNote } from '../dom.js';
-import { api, errorText } from '../api.js';
+// After the draw: the Santa half and the Node half (views/packets.js), and your entries.
+import { h, fill, screenBusy, setNote } from '../dom.js';
+import { api } from '../api.js';
+import { messageFor } from '../messages.js';
 import { cleanSignup, LIMITS } from '../limits.js';
 import * as store from '../store.js';
 import { lamp } from './lamp.js';
 import { formatDrawDate } from './board.js';
+import { loadErrorBand } from './band.js';
+import { renderSending, renderReceiving } from './packets.js';
 
 const FACT_LABELS = ['Fun fact or something you like', 'Another fun fact or favorite', 'One more: a hobby, a treat, a wish'];
 const ERROR_ORDER = ['fact1', 'fact2', 'fact3', 'lockerName', 'lockerAddress', 'lockerNote'];
 
 export function renderMe({ go, refreshHeader }) {
   let me = null;
-  let screen = 'prompt'; // prompt | confirmNo | form | summary | declined
-  let busyNow = false;
+  let screen = 'prompt'; // prompt | confirmNo | form | summary | declined | switchboard | closed
+  const busy = screenBusy();
 
   const band = h('div', { class: 'band', 'aria-live': 'polite' }, h('span', { class: 'band-note' }, 'Reading your switchboard...'));
   const body = h('div', { class: 'panel-body' });
   const root = h('section', { class: 'panel me', 'aria-labelledby': 'me-title' }, band, body);
 
   const open = () => me && me.phase === 'signup';
+  // In the draw: the grid is energized and this person sends or receives a packet.
+  const inDraw = (view) => Boolean(view && view.phase === 'drawn' && (view.sending || view.receiving));
 
   async function signOut(button) {
-    if (busyNow) return;
-    busyNow = true;
-    try {
-      await busy(button, api.post('/api/signout'), 'Signing out...');
-    } catch {
-      // The token may already be gone; leaving this device is what matters.
-    }
-    busyNow = false;
+    const done = await busy(button, async () => {
+      try {
+        await api.post('/api/signout');
+      } catch {
+        // The token may already be gone; leaving this device is what matters.
+      }
+      return true;
+    }, 'Signing out...');
+    if (!done) return; // a request from this screen was already running
     store.clearSession();
     go('#/signin');
   }
@@ -46,8 +53,26 @@ export function renderMe({ go, refreshHeader }) {
     store.setAdmin(me.isAdmin);
     refreshHeader();
     drawBand();
-    screen = me.answer === 'yes' ? 'summary' : me.answer === 'no' ? 'declined' : 'prompt';
+    screen = homeScreen();
     draw();
+  }
+
+  // The screen a person comes back to: after the draw, their switchboard or the closed note.
+  function homeScreen() {
+    if (me.phase === 'drawn') return inDraw(me) ? 'switchboard' : 'closed';
+    return me.answer === 'yes' ? 'summary' : me.answer === 'no' ? 'declined' : 'prompt';
+  }
+
+  // A half changed its packet: keep the fresh view without redrawing the halves (so text typed
+  // in the other half stays). If the person is no longer in the draw, the whole screen redraws.
+  function packetChanged(next) {
+    if (!next) return;
+    if (!inDraw(next)) {
+      setMe(next);
+      return;
+    }
+    me = next;
+    drawBand();
   }
 
   function heading(text, extra) {
@@ -56,10 +81,14 @@ export function renderMe({ go, refreshHeader }) {
 
   // ---------- screens ----------
 
+  function drawClosed() {
+    fill(body, heading('Sign-up is closed'),
+      h('p', { class: 'lede' }, 'The grid has been energized. Sign-ups are closed for this season.'));
+  }
+
   function drawPrompt() {
     if (!open()) {
-      fill(body, heading('Sign-up is closed'),
-        h('p', { class: 'lede' }, 'The grid has been energized, so new answers are not taken any more.'));
+      drawClosed();
       return;
     }
     fill(body,
@@ -74,17 +103,17 @@ export function renderMe({ go, refreshHeader }) {
     const status = h('span', { class: 'note', 'aria-live': 'polite' });
     const sure = h('button', { type: 'button', class: 'btn btn-primary' }, 'Yes, lock me out');
     sure.addEventListener('click', async () => {
-      if (busyNow) return;
-      busyNow = true;
-      fill(status, '');
+      let next;
       try {
-        setMe(await busy(sure, api.put('/api/me/answer', { answer: 'no' }), 'Saving...'));
+        next = await busy(sure, () => {
+          fill(status, '');
+          return api.put('/api/me/answer', { answer: 'no' });
+        }, 'Saving...');
       } catch (err) {
-        if (err.handled) return;
-        setNote(status, err.code === 'closed' ? 'Sign-up has closed, so the answer cannot change.' : errorText(err), 'error');
-      } finally {
-        busyNow = false;
+        if (!err.handled) setNote(status, messageFor(err), 'error');
+        return;
       }
+      if (next) setMe(next);
     });
     fill(body,
       heading('Are you sure?'),
@@ -104,22 +133,45 @@ export function renderMe({ go, refreshHeader }) {
         h('button', { type: 'button', class: 'btn-link', onclick: () => { screen = 'form'; draw(); } }, 'Changed your mind?')));
   }
 
-  function drawSummary() {
-    const when = formatDrawDate(me.drawDate);
+  // Your own nameplate data and point of delivery, as your Secret Substation sees them.
+  function entriesList() {
     const rows = [
       ...me.facts.map((fact, i) => [`Nameplate data ${i + 1}`, fact]),
       ['Point of delivery', me.locker.name],
       ['Locker address', me.locker.address],
       me.locker.note ? ['Note', me.locker.note] : null,
     ].filter(Boolean);
+    return h('dl', { class: 'summary' }, rows.map(([term, value]) => h('div', { class: 'summary-row' },
+      h('dt', {}, term), h('dd', {}, String(value)))));
+  }
+
+  function drawSummary() {
+    const when = formatDrawDate(me.drawDate);
     fill(body,
       heading('You are on the exchange', h('span', { class: 'plate' }, 'Energy packets rated $25 max')),
       h('p', { class: 'connected' }, lamp('on'), `You're connected. The grid energizes ${when ? `on ${when}` : 'soon'}.`),
-      h('dl', { class: 'summary' }, rows.map(([term, value]) => h('div', { class: 'summary-row' },
-        h('dt', {}, term), h('dd', {}, String(value))))),
+      entriesList(),
       open() && h('div', { class: 'action-row' },
         h('button', { type: 'button', class: 'btn', onclick: () => { screen = 'form'; draw(); } }, 'Edit'),
         h('button', { type: 'button', class: 'btn-link', onclick: () => { screen = 'confirmNo'; draw(); } }, 'Change to No')));
+  }
+
+  // After the draw: what you send, what is coming to you, and your own entries (Edit keeps Yes;
+  // there is no No any more).
+  function drawSwitchboard() {
+    // onStale: the draw was undone or the season closed while the page was open, so the whole
+    // switchboard loads again instead of keeping a stale screen with an error under it.
+    const opts = { onChange: packetChanged, busy, onStale: load };
+    const sendingHalf = me.sending ? renderSending(me, opts) : null;
+    const receivingHalf = me.receiving ? renderReceiving(me, opts) : null;
+    const entries = h('div', { class: 'entries' },
+      h('h3', { class: 'entries-title' }, 'Your entries'),
+      entriesList(),
+      h('div', { class: 'action-row' },
+        h('button', { type: 'button', class: 'btn', onclick: () => { screen = 'form'; draw(); } }, 'Edit'),
+        h('span', { class: 'note' }, 'Your Secret Substation sees what you change, with its date.')));
+    (receivingHalf || sendingHalf).append(entries);
+    fill(body, heading('Your switchboard'), h('div', { class: 'halves' }, sendingHalf, receivingHalf));
   }
 
   function drawForm() {
@@ -189,7 +241,6 @@ export function renderMe({ go, refreshHeader }) {
 
     async function submit(event) {
       event.preventDefault();
-      if (busyNow) return;
       const draft = {
         answer: 'yes',
         facts: [1, 2, 3].map((n) => fieldRefs[`fact${n}`].input.value),
@@ -207,28 +258,27 @@ export function renderMe({ go, refreshHeader }) {
         return;
       }
       showErrors({});
-      busyNow = true;
+      let next;
       try {
-        setMe(await busy(save, api.put('/api/me/answer', clean.value), 'Saving...'));
+        next = await busy(save, () => api.put('/api/me/answer', clean.value), 'Saving...');
       } catch (err) {
         if (err.handled) return;
         if (err.code === 'invalid' && err.data && err.data.errors) {
           const unmatched = showErrors(err.data.errors);
           setNote(status, unmatched || 'Fix the marked fields to save.', 'error');
-        } else if (err.code === 'closed') {
-          setNote(status, 'Sign-up has closed, so entries cannot change.', 'error');
         } else {
-          setNote(status, errorText(err), 'error');
+          setNote(status, messageFor(err), 'error');
         }
-      } finally {
-        busyNow = false;
+        return;
       }
+      if (next) setMe(next);
     }
 
-    const cancelTo = me.answer === 'yes' ? 'summary' : me.answer === 'no' ? 'declined' : 'prompt';
+    const cancelTo = homeScreen();
     fill(body,
       heading('Your nameplate data'),
-      h('p', { class: 'lede' }, 'Three short things your Secret Substation can use to pick your energy packet, rated $25 max.'),
+      h('p', { class: 'lede' }, 'Three short things your Secret Substation can use to pick your energy packet, rated $25 max.',
+        inDraw(me) && ' Your Secret Substation sees any change, marked with its date.'),
       h('form', { class: 'me-form', onsubmit: submit, novalidate: true },
         h('div', { class: 'fieldset' }, facts),
         h('h2', { class: 'section-title' }, 'Point of delivery'),
@@ -244,7 +294,11 @@ export function renderMe({ go, refreshHeader }) {
   }
 
   function draw() {
-    ({ prompt: drawPrompt, confirmNo: drawConfirmNo, form: drawForm, summary: drawSummary, declined: drawDeclined })[screen]();
+    root.classList.toggle('me-wide', screen === 'switchboard');
+    ({
+      prompt: drawPrompt, confirmNo: drawConfirmNo, form: drawForm, summary: drawSummary, declined: drawDeclined,
+      switchboard: drawSwitchboard, closed: drawClosed,
+    })[screen]();
   }
 
   async function load() {
@@ -252,9 +306,7 @@ export function renderMe({ go, refreshHeader }) {
     try {
       setMe(await api.get('/api/me'));
     } catch (err) {
-      if (err.handled) return;
-      const retry = h('button', { type: 'button', class: 'btn btn-band', onclick: load }, 'Try again');
-      fill(band, h('span', { class: 'readout' }, lamp('red'), errorText(err)), h('span', { class: 'band-side' }, retry));
+      if (!err.handled) loadErrorBand(band, err, load);
     }
   }
 

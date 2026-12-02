@@ -1,9 +1,12 @@
-// The Grid status board (home page). Before the draw: who joined, and the counts.
+// The Grid status board (home page). Before the draw: who joined, and the counts. After the
+// draw: each Node in the draw with their energy packet's status lamp, and the totals.
 // Never shows Santas, lockers, nameplate data or codes (the Worker never sends them).
-import { h, fill } from '../dom.js';
-import { api, errorText } from '../api.js';
+import { h, fill, plural } from '../dom.js';
+import { api } from '../api.js';
 import * as store from '../store.js';
+import { statusLabel, statusLamp, statusCounts } from '../status.js';
 import { lamp } from './lamp.js';
+import { loadErrorBand } from './band.js';
 
 // "2026-12-10" -> "Thu, Dec 10" (read as a calendar date, never shifted by time zone).
 export function formatDrawDate(ymd) {
@@ -13,19 +16,20 @@ export function formatDrawDate(ymd) {
   return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// The studio label above the title, as on Pulse Check's start page (shown in capitals by CSS).
+function presents() {
+  return h('p', { class: 'presents' },
+    h('img', { class: 'presents-logo', src: 'assets/manyhats-logo-christmas-small.svg', alt: '', width: 24, height: 24 }),
+    'ManyHats Studios™ Presents');
+}
 
 export function renderBoard() {
   const datePlate = h('span', { class: 'plate', hidden: true });
   const band = h('div', { class: 'band board-band', 'aria-live': 'polite' }, h('span', { class: 'band-note' }, 'Reading the grid...'));
   const body = h('div', { class: 'board-body' });
+  const legend = h('p', { class: 'board-legend' });
 
-  function showError(err) {
-    const retry = h('button', { type: 'button', class: 'btn btn-band', onclick: load }, 'Try again');
-    fill(band, h('span', { class: 'readout' }, lamp('red'), errorText(err)), h('span', { class: 'band-side' }, retry));
-  }
-
-  function showBoard(data) {
+  function showSignup(data) {
     const joined = Array.isArray(data.joined) ? data.joined : [];
     const total = Number(data.total) || 0;
     const waiting = Number(data.notAnsweredCount) || 0;
@@ -34,6 +38,8 @@ export function renderBoard() {
     const when = formatDrawDate(data.drawDate);
     fill(datePlate, when ? `Grid energizes ${when}` : 'Energize date to come');
     datePlate.hidden = false;
+    fill(legend, h('span', { class: 'legend-item' }, lamp('on'),
+      'Connected: joined the exchange. Secret Substations never show on the board.'));
 
     fill(band,
       h('span', { class: 'readout' }, lamp('on'),
@@ -56,24 +62,58 @@ export function renderBoard() {
       joined.map((node, i) => h('li', { class: 'feeder' }, lamp('on', i), h('span', { class: 'feeder-name' }, String(node.name))))));
   }
 
+  // After the draw: the board only has `nodes` once the grid is energized. The band shows how
+  // many Nodes are in the draw and a count for each of the four statuses (counted here from
+  // `nodes`); the legend has one entry per status with its lamp.
+  function showDrawn(data) {
+    const nodes = data.nodes;
+    const counts = statusCounts(nodes);
+
+    fill(datePlate, 'Grid energized');
+    datePlate.hidden = false;
+    fill(legend,
+      counts.map((s) => h('span', { class: 'legend-item' }, lamp(s.lamp), s.label)),
+      h('span', { class: 'legend-item' }, 'Secret Substations never show on the board.'));
+
+    fill(band,
+      h('span', { class: 'readout' }, h('strong', { class: 'count' }, String(nodes.length)), ` ${nodes.length === 1 ? 'Node' : 'Nodes'} in the draw`),
+      h('span', { class: 'band-side' },
+        counts.map((s) => h('span', { class: 'readout-small status-count' }, lamp(s.lamp), `${s.label} `, h('strong', {}, String(s.count))))));
+
+    if (!nodes.length) {
+      fill(body, h('div', { class: 'empty' }, h('p', { class: 'empty-title' }, 'No Nodes in the draw.')));
+      return;
+    }
+    fill(body, h('ul', { class: 'feeders' },
+      nodes.map((node, i) => h('li', { class: 'feeder' },
+        lamp(statusLamp(node.status), i),
+        h('span', { class: 'feeder-name' }, String(node.name)),
+        h('span', { class: 'feeder-status' }, statusLabel(node.status))))));
+  }
+
+  function showBoard(data) {
+    if (Array.isArray(data.nodes)) showDrawn(data);
+    else showSignup(data);
+  }
+
   async function load() {
     fill(band, h('span', { class: 'band-note' }, 'Reading the grid...'));
     try {
       showBoard(await api.get('/api/board'));
     } catch (err) {
-      if (!err.handled) showError(err);
+      if (!err.handled) loadErrorBand(band, err, load);
     }
   }
 
   const root = h('div', { class: 'board' },
+    presents(),
     h('div', { class: 'board-head' },
       h('h1', { id: 'board-title' }, 'Grid status board'),
       h('span', { class: 'plates' }, h('span', { class: 'plate' }, 'Energy packets rated $25 max'), datePlate)),
     h('section', { class: 'panel board-panel', 'aria-labelledby': 'board-title' },
       band,
       body,
-      h('p', { class: 'board-legend' }, lamp('on'),
-        'Connected: joined the exchange. Secret Substations never show on the board.')));
+      legend));
   load();
   return root;
 }

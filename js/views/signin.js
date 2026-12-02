@@ -1,26 +1,22 @@
 // Sign-in and first-time key setup. A name nobody has set up yet asks for a new switching
 // key (twice); a name already set up asks for its key.
-import { h, fill, busy, setNote } from '../dom.js';
-import { api, errorText } from '../api.js';
+import { h, fill, screenBusy, setNote } from '../dom.js';
+import { api } from '../api.js';
+import { messageFor } from '../messages.js';
 import { isValidKey, LIMITS } from '../limits.js';
 import * as store from '../store.js';
 import { lamp } from './lamp.js';
 
-// "2026-12-02T15:45:00.000Z" -> "3:45 PM" today, or "Thu, Dec 10, 3:45 PM" on another day.
-function formatUntil(iso) {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  if (date.toDateString() === new Date().toDateString()) return time;
-  return `${date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}, ${time}`;
-}
+const KEY_RULE = `Use ${LIMITS.keyMin} to ${LIMITS.keyMax} digits for the switching key.`;
 
-export function lockedText(data) {
-  const until = data && data.lockedUntil ? formatUntil(data.lockedUntil) : null;
-  return until
-    ? `Too many wrong keys. This name is locked until ${until}.`
-    : 'Too many wrong keys. This name is locked for a while.';
-}
+// How each refusal is shown: its tone, and whether the roster is read again or the keys cleared.
+const PROBLEMS = {
+  wrong_key: { tone: 'error', clear: true },
+  locked: { tone: 'error', clear: true },
+  already_claimed: { tone: 'caution', reload: true },
+  not_claimed: { tone: 'caution', reload: true },
+  not_found: { tone: 'error', reload: true },
+};
 
 const keyField = (id, label, setting) => h('div', { class: 'field' },
   h('label', { for: id }, label),
@@ -38,7 +34,7 @@ const keyField = (id, label, setting) => h('div', { class: 'field' },
 export function renderSignin({ note, go }) {
   let people = [];
   let loaded = false;
-  let busyNow = false;
+  const busy = screenBusy();
 
   const bandText = h('span', { class: 'readout' }, lamp('wait'), 'Reading the roster...');
   const band = h('div', { class: 'band', 'aria-live': 'polite' }, bandText);
@@ -95,7 +91,7 @@ export function renderSignin({ note, go }) {
     } catch (err) {
       if (err.handled) return;
       fill(bandText, lamp('red'), 'Could not read the roster');
-      show(errorText(err), 'error');
+      show(messageFor(err), 'error');
       retry.hidden = false;
       return;
     }
@@ -111,7 +107,7 @@ export function renderSignin({ note, go }) {
 
   async function submit(event) {
     event.preventDefault();
-    if (busyNow || button.disabled || !loaded) return;
+    if (button.disabled || !loaded) return;
     const person = chosen();
     if (!person) {
       show('Choose your name first.', 'error');
@@ -122,7 +118,7 @@ export function renderSignin({ note, go }) {
     const second = keys.querySelector('#key2');
     const key = first.value;
     if (!isValidKey(key)) {
-      show(`Use ${LIMITS.keyMin} to ${LIMITS.keyMax} digits for the switching key.`, 'error');
+      show(KEY_RULE, 'error');
       first.focus();
       return;
     }
@@ -134,18 +130,16 @@ export function renderSignin({ note, go }) {
     }
     show('');
     const claiming = !person.claimed;
-    busyNow = true;
     let result;
     try {
-      result = await busy(button, api.post(claiming ? '/api/claim' : '/api/signin', { personId: person.id, key }),
+      result = await busy(button, () => api.post(claiming ? '/api/claim' : '/api/signin', { personId: person.id, key }),
         claiming ? 'Setting up...' : 'Signing in...');
     } catch (err) {
-      busyNow = false;
       if (err.handled) return;
       await problem(err);
       return;
     }
-    busyNow = false;
+    if (!result) return; // a request from this screen was already running
     store.set('token', result.token);
     store.set('personId', result.me.id);
     store.setAdmin(result.me.isAdmin);
@@ -153,35 +147,14 @@ export function renderSignin({ note, go }) {
   }
 
   async function problem(err) {
-    const code = err.code;
-    const clear = () => {
+    const how = PROBLEMS[err.code] || { tone: 'error' };
+    if (how.reload) await loadRoster();
+    // A refused key (no field messages) is the one invalid a sign-in can meet.
+    show(messageFor(err, err.code === 'invalid' ? KEY_RULE : undefined), how.tone);
+    if (how.clear) {
       for (const input of keys.querySelectorAll('input')) input.value = '';
       const first = keys.querySelector('input');
       if (first) first.focus();
-    };
-    if (code === 'wrong_key') {
-      const raw = err.data ? err.data.triesLeft : null;
-      const left = raw == null ? NaN : Number(raw);
-      show(Number.isFinite(left)
-        ? `That key does not match. ${left} ${left === 1 ? 'try' : 'tries'} left.`
-        : 'That key does not match.', 'error');
-      clear();
-    } else if (code === 'locked') {
-      show(lockedText(err.data), 'error');
-      clear();
-    } else if (code === 'already_claimed') {
-      await loadRoster();
-      show('Someone just set up that name. Enter its switching key, or ask an admin to reset it.', 'caution');
-    } else if (code === 'not_claimed') {
-      await loadRoster();
-      show('That name has no switching key yet. Set one now.', 'caution');
-    } else if (code === 'invalid') {
-      show(`Use ${LIMITS.keyMin} to ${LIMITS.keyMax} digits for the switching key.`, 'error');
-    } else if (code === 'not_found') {
-      await loadRoster();
-      show('That name is no longer on the roster. Pick again.', 'error');
-    } else {
-      show(errorText(err), 'error');
     }
   }
 

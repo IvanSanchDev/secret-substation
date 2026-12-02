@@ -10,8 +10,25 @@ export const LIMITS = {
   gridCodeMax: 40,
   keyMin: 4,
   keyMax: 6,
+  pickupCodeMax: 40,
+  packetNotesMax: 300,
   body: 8192,
 };
+
+// A packet's status keys, in the order a packet moves through them. The keys stay as stored;
+// the words are in status.js ("energized" reads Received).
+export const PACKET_STATUSES = ['generating', 'transmission', 'delivered', 'energized'];
+
+// The statuses the Santa may set. The last one, Received ("energized"), is the Node's alone:
+// they set it by confirming they received the packet.
+export const SANTA_STATUSES = ['generating', 'transmission', 'delivered'];
+
+// The fewest people who said Yes that the grid energizes with. With exactly 3, everyone could
+// work out their Santa by elimination.
+export const DRAW_MIN = 4;
+
+// The phrase an admin types to close the season (the admin page and the Worker share it).
+export const CLOSE_PHRASE = 'CLOSE SEASON';
 
 const trim = (v) => (typeof v === 'string' ? v.trim() : '');
 
@@ -79,4 +96,30 @@ export function cleanSignup(body) {
     '', `Keep the note to ${LIMITS.lockerNoteMax} characters or fewer.`);
   if (Object.keys(errors).length) return { ok: false, errors };
   return { ok: true, value: { answer: 'yes', facts, locker: { name, address, note } } };
+}
+
+// A packet change from the Santa. Every field is optional; only the ones given are returned.
+// The status is one the Santa may set (never Received). The pickup code and notes may be empty.
+export function cleanPacket(body) {
+  const b = body && typeof body === 'object' ? body : {};
+  const value = {};
+  const errors = {};
+  if (b.status !== undefined) {
+    if (SANTA_STATUSES.includes(b.status)) value.status = b.status;
+    else if (b.status === 'energized') errors.status = 'Only your Node can mark it Received.';
+    else errors.status = 'Choose a status.';
+  }
+  const text = (key, max, longMsg) => {
+    if (b[key] === undefined) return;
+    if (typeof b[key] !== 'string') {
+      errors[key] = longMsg;
+      return;
+    }
+    const c = cleanText(b[key], 0, max, '', longMsg);
+    if (c.ok) value[key] = c.value;
+    else errors[key] = c.error;
+  };
+  text('pickupCode', LIMITS.pickupCodeMax, `Keep the pickup code to ${LIMITS.pickupCodeMax} characters or fewer.`);
+  text('notes', LIMITS.packetNotesMax, `Keep the notes to ${LIMITS.packetNotesMax} characters or fewer.`);
+  return { ok: Object.keys(errors).length === 0, value, errors };
 }
