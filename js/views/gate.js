@@ -1,7 +1,8 @@
 // The grid code gate: asked once per browser before anything else shows.
-import { h, screenBusy, setNote } from '../dom.js';
+import { h, setNote } from '../dom.js';
 import { api } from '../api.js';
 import { messageFor } from '../messages.js';
+import { makeRunner } from '../runner.js';
 import { cleanGridCode, LIMITS } from '../limits.js';
 import * as store from '../store.js';
 import { lamp } from './lamp.js';
@@ -20,7 +21,7 @@ export function renderGate({ note, onConnected }) {
   const button = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Connect');
   const status = h('span', { id: 'gate-status', class: 'note', 'aria-live': 'polite' });
 
-  const busy = screenBusy();
+  const run = makeRunner();
   const show = (text, tone) => setNote(status, text, tone);
   if (note) show(note, 'caution');
 
@@ -33,16 +34,15 @@ export function renderGate({ note, onConnected }) {
       input.focus();
       return;
     }
-    show('');
-    let board;
-    try {
-      board = await busy(button, () => api.get('/api/board', { gridCode: code.value }), 'Connecting...');
-    } catch (err) {
-      show(messageFor(err), 'error');
-      input.select();
-      return;
-    }
-    if (!board) return; // a request from this screen was already running
+    const res = await run(button, () => api.get('/api/board', { gridCode: code.value }), {
+      label: 'Connecting...',
+      note: status,
+      onError: (err) => {
+        show(messageFor(err), 'error');
+        input.select();
+      },
+    });
+    if (!res || res.error) return; // skipped (a request from this screen was running), or shown beside Connect
     store.set('gridCode', code.value);
     onConnected();
   }

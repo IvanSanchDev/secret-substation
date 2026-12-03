@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://secret-substation.secret-substation.workers.dev; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://secret-substation.secret-substation.workers.dev; frame-src https://www.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#97A5B3">
@@ -30,6 +30,7 @@
       <a class="btn btn-primary" id="about-button" href="#/about">About</a>
       <a class="btn btn-primary" id="admin-button" href="#/admin" hidden>Admin</a>
       <a class="btn btn-primary" id="account-button" href="#/signin" hidden>Sign in</a>
+      <span class="signed-in" id="signed-in" hidden></span>
     </nav>
   </div>
   <div class="lights" aria-hidden="true"></div>

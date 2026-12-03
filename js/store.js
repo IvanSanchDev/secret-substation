@@ -1,4 +1,4 @@
-// What the browser remembers: gridCode, token, personId, isAdmin.
+// What the browser remembers: gridCode, token, personId, isAdmin, name.
 // Every localStorage call is wrapped: when storage is blocked or throws, values live in
 // memory for this visit only, so the site still works (it just forgets on reload).
 const PREFIX = 'secret-substation.';
@@ -37,6 +37,7 @@ export function clearSession() {
   remove('token');
   remove('personId');
   remove('isAdmin');
+  remove('name');
 }
 
 // The admin flag is kept as '1' (set) or absent (not set).

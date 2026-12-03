@@ -1,22 +1,18 @@
 // The admin page: in test mode the demo Nodes panel, then the grid code and energize date, the
 // draw (Energize the grid, Undo draw), two tabs (Roster: add, rename, remove, admins, key resets;
-// Control Center: every answer in one table, with each Node's Secret Substation and their
-// packet's status and pickup code after the draw), and Close season at the bottom.
+// Control Center, in views/control.js: every answer in one table, with each Node's Secret
+// Substation and their packet's status and pickup code), and Close season at the bottom.
 import { h, fill, screenBusy, setNote, plural } from '../dom.js';
 import { api } from '../api.js';
 import { messageFor, MESSAGES } from '../messages.js';
+import { makeRunner } from '../runner.js';
 import { cleanName, cleanGridCode, LIMITS, CLOSE_PHRASE, DRAW_MIN } from '../limits.js';
 import * as store from '../store.js';
-import { statusLabel, statusLamp } from '../status.js';
+import { formatWhen } from '../dates.js';
 import { lamp } from './lamp.js';
 import { loadErrorBand } from './band.js';
-
-const when = (iso, withTime) => {
-  const date = new Date(iso);
-  if (!iso || Number.isNaN(date.getTime())) return null;
-  const day = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  return withTime ? `${day}, ${date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : day;
-};
+import { confirmRow } from './fields.js';
+import { renderControlCenter } from './control.js';
 
 const RESET_ADMIN_NOTE = MESSAGES.is_admin;
 
@@ -33,11 +29,16 @@ export function renderAdmin({ go, refreshHeader }) {
   let data = null;
   let renaming = null;            // person id being renamed
   let confirming = null;          // { id, kind: 'remove' | 'reset' | 'demote' }
-  const rowNotes = new Map();     // person id -> { text, tone }
+  const rowNotes = new Map();     // person id -> { text, tone }, beside the Roster's actions
+  const controlNotes = new Map(); // person id -> { text, tone }, beside the Control Center's actions
   let drawConfirm = null;         // 'energize' | 'undo' while its one-step confirm shows
   let tab = 'control';            // the open tab; kept across this page's redraws, not across visits
   const notes = new Map();        // 'demo' | 'draw' | 'close' -> { text, tone }, kept across redraws
   const busy = screenBusy();
+  // One runner for the page, sharing the busy guard with the "Checking..." reads. not_admin turns
+  // the page to "Admins only."; a stale 409 reads the page again (a control that has a note to
+  // show after that passes its own onStale).
+  const run = makeRunner({ busy, onDenied: handleNotAdmin, onStale: refresh });
 
   const band = h('div', { class: 'band', 'aria-live': 'polite' }, h('span', { class: 'band-note' }, 'Reading the control room...'));
   const body = h('div', { class: 'panel-body admin-body' });
@@ -68,23 +69,12 @@ export function renderAdmin({ go, refreshHeader }) {
 
   // ---------- shared bits ----------
 
-  // Runs one request from a control. Returns the result, or undefined after showing the error
-  // through `onError` (beside the control). A 403 turns the whole page into "Admins only."
-  // Roster controls (the default) refresh the list on not_found: that name is gone.
-  async function run(button, start, label, onError, { roster = true } = {}) {
-    try {
-      return await busy(button, start, label);
-    } catch (err) {
-      if (err.handled) return undefined;
-      if (err.code === 'not_admin') {
-        handleNotAdmin();
-        return undefined;
-      }
-      onError(err);
-      if (roster && err.code === 'not_found') refresh();
-      return undefined;
-    }
-  }
+  // The onError of a roster control: shows the error, and reads the list again on not_found
+  // (that name is gone).
+  const rosterError = (show) => (err) => {
+    show(err);
+    if (err.code === 'not_found') refresh();
+  };
 
   // A note kept across redraws (the draw and Close season sections are rebuilt after each change).
   function keptNote(key, attrs = {}) {
@@ -97,19 +87,14 @@ export function renderAdmin({ go, refreshHeader }) {
     if (el) setNote(el, text, tone);
   }
 
-  // The admin state, in one request. After the draw each person in it carries their Santa's id
-  // (santaId) for the Control Center's Secret Substation column; only admins get it.
+  // The admin state, in one request (no control of its own, so no busy guard). After the draw
+  // each person in it carries their Santa's id (santaId) for the Control Center's Secret
+  // Substation column; only admins get it. False when it failed (shown in the band) or the page
+  // turned to "Admins only.".
   async function reload() {
-    try {
-      data = await api.get('/api/admin/state');
-    } catch (err) {
-      if (err.handled) return false;
-      if (err.code === 'not_admin') {
-        handleNotAdmin();
-        return false;
-      }
-      throw err;
-    }
+    const res = await run(null, () => api.get('/api/admin/state'), { onError: (err) => loadErrorBand(band, err, load) });
+    if (res.error) return false;
+    data = res.value;
     return true;
   }
 
@@ -143,12 +128,14 @@ export function renderAdmin({ go, refreshHeader }) {
       const clean = cleanGridCode(codeInput.value);
       if (!clean.ok) { codeNoteSet(clean.error, 'error'); codeInput.focus(); return; }
       if (clean.value === data.gridCode) { codeNoteSet('That is already the grid code.', 'caution'); return; }
-      const res = await run(codeSave, () => api.put('/api/admin/settings', { gridCode: clean.value }), 'Saving...',
-        (err) => codeNoteSet(messageFor(err), 'error'));
-      if (!res) return;
-      data.gridCode = res.gridCode;
-      store.set('gridCode', res.gridCode); // this browser keeps working with the new code
-      codeInput.value = res.gridCode;
+      const res = await run(codeSave, () => api.put('/api/admin/settings', { gridCode: clean.value }), {
+        label: 'Saving...', onError: (err) => codeNoteSet(messageFor(err), 'error'),
+      });
+      if (!res || res.error) return;
+      const { gridCode } = res.value;
+      data.gridCode = gridCode;
+      store.set('gridCode', gridCode); // this browser keeps working with the new code
+      codeInput.value = gridCode;
       codeNoteSet('Saved. Share the new code with the group, the old one stops working.', 'ok');
     });
 
@@ -161,12 +148,14 @@ export function renderAdmin({ go, refreshHeader }) {
     dateInput.addEventListener('input', () => dateNoteSet(''));
 
     async function saveDate(button, value) {
-      const res = await run(button, () => api.put('/api/admin/settings', { drawDate: value }), 'Saving...',
-        (err) => dateNoteSet(messageFor(err), 'error'));
-      if (!res) return;
-      data.drawDate = res.drawDate;
-      dateInput.value = res.drawDate || '';
-      dateNoteSet(res.drawDate ? 'Saved. It shows on the board.' : 'Cleared. The board says the date is to come.', 'ok');
+      const res = await run(button, () => api.put('/api/admin/settings', { drawDate: value }), {
+        label: 'Saving...', onError: (err) => dateNoteSet(messageFor(err), 'error'),
+      });
+      if (!res || res.error) return;
+      const { drawDate } = res.value;
+      data.drawDate = drawDate;
+      dateInput.value = drawDate || '';
+      dateNoteSet(drawDate ? 'Saved. It shows on the board.' : 'Cleared. The board says the date is to come.', 'ok');
     }
     dateSave.addEventListener('click', () => {
       if (!dateInput.value) { dateNoteSet('Pick a date, or use Clear.', 'error'); dateInput.focus(); return; }
@@ -191,7 +180,7 @@ export function renderAdmin({ go, refreshHeader }) {
       placeholder: 'Name of a new Node', 'aria-label': 'Name of a new Node', 'aria-describedby': 'a-add-note',
     });
     // After the draw a new name can still be added, but it is not in the draw: say so beside the button.
-    const idle = data.phase === 'drawn' ? 'Sign-up has closed, so a new name is not in the draw.' : '';
+    const idle = data.phase === 'drawn' ? 'A new name can sign up and be wired in.' : '';
     const note = h('span', { id: 'a-add-note', class: 'note', 'aria-live': 'polite' }, idle);
     const button = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Add Node');
     const noteSet = (text, tone) => setNote(note, text || idle, text ? tone : undefined);
@@ -200,9 +189,11 @@ export function renderAdmin({ go, refreshHeader }) {
       event.preventDefault();
       const clean = cleanName(input.value);
       if (!clean.ok) { noteSet(clean.error, 'error'); input.focus(); return; }
-      const created = await run(button, () => api.post('/api/admin/people', { name: clean.value }), 'Adding...',
-        (err) => { noteSet(messageFor(err), 'error'); input.focus(); });
-      if (!created) return;
+      const res = await run(button, () => api.post('/api/admin/people', { name: clean.value }), {
+        label: 'Adding...', onError: rosterError((err) => { noteSet(messageFor(err), 'error'); input.focus(); }),
+      });
+      if (!res || res.error) return;
+      const created = res.value;
       if (!(await refresh())) return;
       rowNotes.set(created.id, { text: 'Added. They set their own switching key when they first sign in.', tone: 'ok' });
       drawRoster();
@@ -218,29 +209,25 @@ export function renderAdmin({ go, refreshHeader }) {
   // were about the old phase; a control that changed the phase sets its own note after this).
   async function refresh() {
     const phase = data && data.phase;
-    try {
-      if (!(await reload())) return false;
-      if (data.phase !== phase) {
-        drawConfirm = null;
-        notes.clear();
-        rowNotes.clear(); // for example "in the draw" after an Undo
-        drawAll();
-        return true;
-      }
-      drawBand();
-      drawDemo();
-      drawDraw();
-      drawRoster();
-      drawAnswers();
+    if (!(await reload())) return false;
+    if (data.phase !== phase) {
+      drawConfirm = null;
+      notes.clear();
+      rowNotes.clear(); // for example "in the draw" after an Undo
+      controlNotes.clear();
+      drawAll();
       return true;
-    } catch (err) {
-      loadErrorBand(band, err, load);
-      return false;
     }
+    drawBand();
+    drawDemo();
+    drawDraw();
+    drawRoster();
+    drawAnswers();
+    return true;
   }
 
   const rosterWrap = h('div', { class: 'roster-wrap' });
-  const answersWrap = h('div', { class: 'answers-wrap' });
+  const controlWrap = h('div');
 
   function setRowNote(id, text, tone) {
     if (text) rowNotes.set(id, { text, tone });
@@ -270,9 +257,10 @@ export function renderAdmin({ go, refreshHeader }) {
       };
       if (!clean.ok) { showNote(clean.error); return; }
       if (clean.value === p.name) { renaming = null; drawRoster(); return; }
-      const res = await run(save, () => api.patch(`/api/admin/people/${p.id}`, { name: clean.value }), 'Saving...',
-        (err) => showNote(messageFor(err)));
-      if (!res) return;
+      const res = await run(save, () => api.patch(`/api/admin/people/${p.id}`, { name: clean.value }), {
+        label: 'Saving...', onError: rosterError((err) => showNote(messageFor(err))),
+      });
+      if (!res || res.error) return;
       renaming = null;
       if (await refresh()) { setRowNote(p.id, 'Renamed.', 'ok'); drawRoster(); }
     } }, input, save, cancel);
@@ -300,15 +288,18 @@ export function renderAdmin({ go, refreshHeader }) {
           reset: () => api.post(`/api/admin/people/${p.id}/reset-key`),
           demote: () => api.patch(`/api/admin/people/${p.id}`, { isAdmin: false }),
         }[kind];
-        const res = await run(yes, () => request().then((r) => r ?? true), 'Working...', (err) => {
-          confirming = null;
-          // in_draw: the grid was energized since the page loaded. Reload first (the whole page
-          // turns to the drawn view), then say why beside the row.
-          if (err.code === 'in_draw') { reloadThenInDraw(p.id); return; }
-          setRowNote(p.id, messageFor(err), err.code === 'not_found' ? 'caution' : 'error');
-          drawRoster();
+        const res = await run(yes, request, {
+          onError: rosterError((err) => {
+            confirming = null;
+            setRowNote(p.id, messageFor(err), err.code === 'not_found' ? 'caution' : 'error');
+            drawRoster();
+          }),
+          onStale: (err) => {
+            confirming = null;
+            return staleRow(p.id, err);
+          },
         });
-        if (res === undefined) return;
+        if (!res || res.error) return;
         confirming = null;
         if (isMe(p) && kind === 'remove') {
           signOutLocally();
@@ -328,15 +319,16 @@ export function renderAdmin({ go, refreshHeader }) {
         }
       });
       const no = h('button', { type: 'button', class: 'btn btn-small', onclick: () => { confirming = null; drawRoster(); } }, 'Cancel');
-      return h('div', { class: 'confirm' }, h('span', { class: 'confirm-text', role: 'alert' }, question), h('span', { class: 'confirm-buttons' }, yes, no), noteEl);
+      return confirmRow({ question, yes, cancel: no, note: noteEl });
     }
 
     const toggleAdmin = h('button', { type: 'button', class: 'btn btn-small' }, p.isAdmin ? 'Remove admin' : 'Make admin');
     toggleAdmin.addEventListener('click', async () => {
       if (p.isAdmin && isMe(p)) { confirming = { id: p.id, kind: 'demote' }; drawRoster(); return; }
-      const res = await run(toggleAdmin, () => api.patch(`/api/admin/people/${p.id}`, { isAdmin: !p.isAdmin }), 'Saving...',
-        (err) => showNote(messageFor(err)));
-      if (!res) return;
+      const res = await run(toggleAdmin, () => api.patch(`/api/admin/people/${p.id}`, { isAdmin: !p.isAdmin }), {
+        label: 'Saving...', onError: rosterError((err) => showNote(messageFor(err))), onStale: (err) => staleRow(p.id, err),
+      });
+      if (!res || res.error) return;
       if (await refresh()) { setRowNote(p.id, p.isAdmin ? 'No longer an admin.' : 'Now an admin.', 'ok'); drawRoster(); }
     });
     const rename = h('button', { type: 'button', class: 'btn btn-small', onclick: () => { renaming = p.id; confirming = null; setRowNote(p.id); drawRoster(); } }, 'Rename');
@@ -370,16 +362,25 @@ export function renderAdmin({ go, refreshHeader }) {
     if (button) button.focus();
   }
 
-  async function reloadThenInDraw(id) {
-    if (await refresh()) showInDraw(id);
+  // A stale refusal on a row (in_draw: the grid was energized since the page loaded; last_admin:
+  // the admins changed): read the page again first (it may turn to the drawn view), then say why
+  // beside the row.
+  async function staleRow(id, err) {
+    if (!(await refresh())) return;
+    if (err.code === 'in_draw') {
+      showInDraw(id);
+      return;
+    }
+    setRowNote(id, messageFor(err), 'error');
+    drawRoster();
   }
 
   function setupCell(p) {
-    const setAt = when(p.keySetAt, false);
+    const setAt = formatWhen(p.keySetAt, false);
     return h('span', { class: 'setup' },
       p.keySetAt ? lamp('on') : lamp('wait'),
       p.keySetAt ? `Set up${setAt ? ` ${setAt}` : ''}` : 'Not set up',
-      isLocked(p) && h('span', { class: 'locked-mark' }, lamp('red'), `Locked until ${when(p.lockedUntil, true)}`));
+      isLocked(p) && h('span', { class: 'locked-mark' }, lamp('red'), `Locked until ${formatWhen(p.lockedUntil, true)}`));
   }
 
   function drawRoster() {
@@ -397,48 +398,19 @@ export function renderAdmin({ go, refreshHeader }) {
 
   // ---------- Control Center ----------
 
-  // Every person's answer and entries in one table. After the draw it also names each Node's
-  // Secret Substation (who sends to them) and how their packet is going.
+  // The table is in views/control.js. Its sort and filter are kept here, so they hold across
+  // this page's redraws (not across visits). Its Wire in, Take out, Take over and Hand back go
+  // through this page's runner and refresh, with their notes kept here.
+  let controlView = { byStatus: false, show: 'all' };
   function drawAnswers() {
-    const rows = data.people;
-    const drawn = data.phase === 'drawn';
-    const answerCell = (p) => (p.answer === 'yes'
-      ? h('span', { class: 'ans ans-yes' }, lamp('on'), 'Yes')
-      : p.answer === 'no'
-        ? h('span', { class: 'ans ans-no' }, lamp('off'), 'No')
-        : h('span', { class: 'ans ans-none' }, lamp('wait'), 'Not answered'));
-    // After the draw: who sends to each Node (names as on the roster now, so a rename shows) and
-    // how the packet coming to them is going. People outside the draw get a dash.
-    const nameOf = new Map(rows.map((q) => [q.id, q.name]));
-    const santaName = (p) => (p.santaId == null ? '' : String(nameOf.get(p.santaId) ?? ''));
-    const statusCell = (p) => (p.receiving
-      ? h('td', { 'data-label': 'Status' },
-        h('span', { class: 'ans' }, lamp(statusLamp(p.receiving.status)), statusLabel(p.receiving.status)))
-      : h('td', { 'data-label': 'Status', class: 'cell-empty' }));
-    fill(answersWrap,
-      h('table', { class: `grid-table answers${drawn ? ' answers-drawn' : ''}` },
-        h('caption', { class: 'sr-only' }, 'Control Center'),
-        h('thead', {}, h('tr', {},
-          ['Node', 'Answer', ...(drawn ? ['Secret Substation', 'Status', 'Pickup code'] : []),
-            'Nameplate data 1', 'Nameplate data 2', 'Nameplate data 3', 'Point of delivery', 'Address', 'Note', 'Updated']
-            .map((t) => h('th', { scope: 'col' }, t)))),
-        h('tbody', {}, rows.map((p) => {
-          const yes = p.answer === 'yes';
-          const cell = (label, value) => h('td', { 'data-label': label, class: value ? '' : 'cell-empty' }, value ? String(value) : '');
-          return h('tr', {},
-            h('td', { 'data-label': 'Node', class: 'cell-name' }, String(p.name)),
-            h('td', { 'data-label': 'Answer' }, answerCell(p)),
-            drawn && cell('Secret Substation', santaName(p)),
-            drawn && statusCell(p),
-            drawn && cell('Pickup code', p.receiving && p.receiving.pickupCode),
-            cell('Nameplate data 1', yes && p.facts[0]),
-            cell('Nameplate data 2', yes && p.facts[1]),
-            cell('Nameplate data 3', yes && p.facts[2]),
-            cell('Point of delivery', yes && p.locker.name),
-            cell('Address', yes && p.locker.address),
-            cell('Note', yes && p.locker.note),
-            cell('Updated', p.answer ? when(p.updatedAt, true) : ''));
-        }))));
+    fill(controlWrap, renderControlCenter(data, {
+      view: controlView,
+      onView: (next) => { controlView = next; },
+      myId: myId(),
+      run,
+      refresh,
+      rowNotes: controlNotes,
+    }));
   }
 
   // ---------- the draw ----------
@@ -472,10 +444,7 @@ export function renderAdmin({ go, refreshHeader }) {
       drawDraw();
       focusDraw(`[data-k="${was}"]`);
     } }, 'Cancel');
-    return h('div', { class: 'confirm draw-confirm' },
-      h('span', { class: 'confirm-text', role: 'alert' }, question),
-      h('span', { class: 'confirm-buttons' }, yes, cancel),
-      note);
+    return confirmRow({ question, yes, cancel, note, className: 'draw-confirm' });
   }
 
   function beforeDraw() {
@@ -488,11 +457,14 @@ export function renderAdmin({ go, refreshHeader }) {
     if (drawConfirm === 'energize') {
       const yes = h('button', { type: 'button', class: 'btn btn-primary' }, 'Yes, energize');
       yes.addEventListener('click', async () => {
-        // too_few and already_drawn: the counts or the phase changed, so show them as they are now.
-        const res = await run(yes, () => api.post('/api/admin/draw'), 'Energizing...',
-          (err) => drawResult(plainMessage(err), 'error', ['too_few', 'already_drawn'].includes(err.code)), { roster: false });
-        if (!res) return;
-        drawResult(`Energized. ${plural(Number(res.count) || 0, 'Secret Substation')} can now reveal their Node.`, 'ok', true);
+        // A stale 409 (too_few, already_drawn): the counts or the phase changed, so show them as they are now.
+        const res = await run(yes, () => api.post('/api/admin/draw'), {
+          label: 'Energizing...',
+          onStale: (err) => drawResult(plainMessage(err), 'error', true),
+          onError: (err) => drawResult(plainMessage(err), 'error', false),
+        });
+        if (!res || res.error) return;
+        drawResult(`Energized. ${plural(Number(res.value.count) || 0, 'Secret Substation')} can now reveal their Node.`, 'ok', true);
       });
       return drawConfirmRow(`Energize with ${plural(yesCount, 'Node')}? Sign-ups close.`, yes, note);
     }
@@ -511,7 +483,7 @@ export function renderAdmin({ go, refreshHeader }) {
   function afterDraw() {
     const opened = Number(data.openedCount) || 0;
     const count = Number(data.drawCount) || 0;
-    const at = when(data.drawnAt, true);
+    const at = formatWhen(data.drawnAt, true);
     const status = h('p', { class: 'draw-status', tabindex: '-1' }, lamp('red'),
       h('span', {}, `Energized${at ? ` ${at}` : ''}. ${opened} of ${count} Secret Substations have revealed their Node.`));
     const note = keptNote('draw');
@@ -519,10 +491,14 @@ export function renderAdmin({ go, refreshHeader }) {
     if (drawConfirm === 'undo') {
       const yes = h('button', { type: 'button', class: 'btn btn-danger' }, 'Yes, undo draw');
       yes.addEventListener('click', async () => {
-        // opened: a Santa revealed since (Undo goes away); not_drawn: it was undone elsewhere.
-        const res = await run(yes, () => api.post('/api/admin/undraw'), 'Undoing...',
-          (err) => drawResult(plainMessage(err), 'error', ['opened', 'not_drawn'].includes(err.code)), { roster: false });
-        if (!res) return;
+        // A stale 409 (opened: a Santa revealed since, so Undo goes away; not_drawn: it was undone
+        // elsewhere): the page is read again before the note shows.
+        const res = await run(yes, () => api.post('/api/admin/undraw'), {
+          label: 'Undoing...',
+          onStale: (err) => drawResult(plainMessage(err), 'error', true),
+          onError: (err) => drawResult(plainMessage(err), 'error', false),
+        });
+        if (!res || res.error) return;
         drawResult('Draw undone. Every pairing is gone and sign-up is open again.', 'ok', true);
       });
       return [status, drawConfirmRow('Undo the draw? Every pairing is deleted and sign-up opens again.', yes, note)];
@@ -566,21 +542,24 @@ export function renderAdmin({ go, refreshHeader }) {
     if (!notes.has('demo') && drawn) fill(note, DEMO_DRAWN_NOTE);
     const add = h('button', { type: 'button', class: 'btn btn-primary', 'data-k': 'demo-add', disabled: drawn || count > 0 }, 'Add 16 demo Nodes');
     const remove = h('button', { type: 'button', class: 'btn btn-danger-line', 'data-k': 'demo-remove', disabled: drawn || count === 0 }, 'Remove demo Nodes');
-    // already_drawn, demo_exists and last_admin: the page is out of date, so show it as it is now.
-    const failed = (err) => (err.code === 'already_drawn'
-      ? demoResult(DEMO_DRAWN_NOTE, 'caution', true)
-      : demoResult(plainMessage(err), 'error', ['demo_exists', 'last_admin'].includes(err.code)));
+    // A stale 409 (already_drawn, demo_exists, last_admin): the page is out of date, so show it as it is now.
+    const failed = {
+      onStale: (err) => (err.code === 'already_drawn'
+        ? demoResult(DEMO_DRAWN_NOTE, 'caution', true)
+        : demoResult(plainMessage(err), 'error', true)),
+      onError: (err) => demoResult(plainMessage(err), 'error', false),
+    };
     add.addEventListener('click', async () => {
       notes.delete('demo');
-      const res = await run(add, () => api.post('/api/admin/demo'), 'Adding...', failed, { roster: false });
-      if (!res) return;
-      demoResult(`Added ${plural(Number(res.added) || 0, 'demo Node')}. Sign in as any of them with the demo switching key.`, 'ok', true);
+      const res = await run(add, () => api.post('/api/admin/demo'), { label: 'Adding...', ...failed });
+      if (!res || res.error) return;
+      demoResult(`Added ${plural(Number(res.value.added) || 0, 'demo Node')}. Sign in as any of them with the demo switching key.`, 'ok', true);
     });
     remove.addEventListener('click', async () => {
       notes.delete('demo');
-      const res = await run(remove, () => api.del('/api/admin/demo'), 'Removing...', failed, { roster: false });
-      if (!res) return;
-      const n = Number(res.removed) || 0;
+      const res = await run(remove, () => api.del('/api/admin/demo'), { label: 'Removing...', ...failed });
+      if (!res || res.error) return;
+      const n = Number(res.value.removed) || 0;
       demoResult(n ? `Removed ${plural(n, 'demo Node')} and their sign-ins.` : 'There were no demo Nodes to remove.', 'ok', true);
     });
     fill(demoWrap, h('div', { class: 'inline-row' },
@@ -606,23 +585,21 @@ export function renderAdmin({ go, refreshHeader }) {
     });
     button.addEventListener('click', async () => {
       if (input.value !== CLOSE_PHRASE) return;
-      const res = await run(button, () => api.post('/api/admin/close-season', { confirm: CLOSE_PHRASE }), 'Closing...',
-        (err) => keepNote('close', note, plainMessage(err), 'error'), { roster: false });
-      if (!res) return;
+      const res = await run(button, () => api.post('/api/admin/close-season', { confirm: CLOSE_PHRASE }), {
+        label: 'Closing...', onError: (err) => keepNote('close', note, plainMessage(err), 'error'),
+      });
+      if (!res || res.error) return;
       notes.clear();
       rowNotes.clear();
-      const demoGone = Number(res.demoRemoved) || 0;
+      controlNotes.clear();
+      const demoGone = Number(res.value.demoRemoved) || 0;
       keepNote('close', null, demoGone
         ? `Season closed and ${plural(demoGone, 'demo Node')} removed. Sign-up is open again.`
         : 'Season closed. Sign-up is open again.', 'ok');
       drawConfirm = null;
       // Everything changed (answers, entries, the energize date), so the whole page redraws.
-      try {
-        if (await reload()) drawAll();
-      } catch (err) {
-        loadErrorBand(band, err, load);
-        return;
-      }
+      if (!(await reload())) return;
+      drawAll();
       const fresh = document.getElementById('a-close');
       if (fresh) fresh.focus();
     });
@@ -655,7 +632,7 @@ export function renderAdmin({ go, refreshHeader }) {
     });
     const panels = {
       roster: [addForm(), rosterWrap],
-      control: [answersWrap],
+      control: [controlWrap],
     };
     const panelEls = TABS.map((t) => h('div', {
       id: t.panel, role: 'tabpanel', 'aria-labelledby': t.id, class: 'admin-tab-panel',
@@ -725,11 +702,7 @@ export function renderAdmin({ go, refreshHeader }) {
 
   async function load() {
     fill(band, h('span', { class: 'band-note' }, 'Reading the control room...'));
-    try {
-      if (await reload()) drawAll();
-    } catch (err) {
-      loadErrorBand(band, err, load);
-    }
+    if (await reload()) drawAll();
   }
 
   if (!store.isAdmin()) {

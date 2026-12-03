@@ -1,253 +1,230 @@
 // The two halves of your switchboard after the draw: the packet you send as a Secret
-// Substation, and the energy packet coming to you as a Node. Each half redraws only itself
-// after a change (so text typed in the other half is kept) and hands the fresh view to
-// onChange, so the screen around it stays current.
-import { h, fill, screenBusy, setNote } from '../dom.js';
+// Substation, and the energy packet coming to you as a Node; and, for an admin, the Nodes they
+// cover (took over as Santa). Each part redraws only itself after a change (so text typed in
+// another part is kept) and hands the fresh view to onChange, so the screen around it stays
+// current. Requests go through the switchboard's runner (runner.js): one busy guard for the
+// screen, and it reloads on a stale 409.
+import { h, fill, setNote } from '../dom.js';
 import { api } from '../api.js';
-import { messageFor, MESSAGES } from '../messages.js';
+import { MESSAGES } from '../messages.js';
+import { makeRunner } from '../runner.js';
 import { cleanPacket, LIMITS, SANTA_STATUSES } from '../limits.js';
 import { statusLabel, statusLamp } from '../status.js';
+import { formatShortDate } from '../dates.js';
 import { lamp } from './lamp.js';
+import { textField, markErrors, confirmRow, formErrorText } from './fields.js';
 
 const SAVE_HINT = 'Your Node sees the pickup code and notes.';
-
-// Errors that mean the screen is out of date (the draw was undone or the season closed while
-// the page was open): the switchboard reloads instead of keeping a stale screen with an error.
-const STALE = ['not_drawn'];
-
-// "2026-12-02T15:45:00.000Z" -> "Dec 2" (the local calendar date), or null.
-export function formatShortDate(iso) {
-  if (typeof iso !== 'string' || !iso) return null;
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
-
-// Runs one request from a button through the screen's busy guard. Returns { next } with the
-// new view, { failed } when the request failed (shown in `note`, or with `stale` set when the
-// error is one of `stale` and onStale reloads the screen instead), or null when it was skipped
-// because another request from the screen was running.
-async function send({ busy, onStale }, button, note, request, label, stale = STALE) {
-  let next;
-  try {
-    next = await busy(button, () => {
-      setNote(note, '');
-      return request();
-    }, label);
-  } catch (err) {
-    if (err.handled) return { failed: err };
-    if (onStale && stale.includes(err.code)) {
-      onStale();
-      return { failed: err, stale: true };
-    }
-    setNote(note, messageFor(err), 'error');
-    return { failed: err };
-  }
-  return next ? { next } : null;
-}
 
 function rowsOf(pairs) {
   return h('dl', { class: 'summary' }, pairs.filter(Boolean).map(([term, value]) => h('div', { class: 'summary-row' },
     h('dt', {}, term), h('dd', {}, value))));
 }
 
-// A labelled text field with a counter near the limit and an error beside the label.
-function textField(key, label, max, value, tag) {
-  const control = h(tag, {
-    id: `p-${key}`,
-    maxlength: max + 20, // a little slack so the counter can warn instead of silently cutting text
-    autocomplete: 'off',
-    'aria-describedby': `pn-${key}`,
-    ...(tag === 'input' ? { type: 'text' } : { rows: 3 }),
-  });
-  control.value = value || '';
-  const count = h('span', { class: 'count-note' });
-  const error = h('span', { class: 'error-note' });
-  const side = h('span', { id: `pn-${key}`, class: 'field-note' }, count, error);
-  const counter = () => {
-    const len = control.value.trim().length;
-    fill(count, len >= max * 0.8 ? `${len}/${max}` : '');
-    count.className = `count-note${len > max ? ' over' : ''}`;
-  };
-  const setError = (message) => {
-    if (message) control.setAttribute('aria-invalid', 'true');
-    else control.removeAttribute('aria-invalid');
-    fill(error, message ? String(message) : '');
-  };
-  control.addEventListener('input', () => {
-    if (control.getAttribute('aria-invalid')) setError('');
-    counter();
-  });
-  counter();
-  const el = h('div', { class: 'field' }, h('div', { class: 'field-head' }, h('label', { for: `p-${key}` }, label), side), control);
-  return { el, control, setError, counter };
+// A Node as its Santa sees them: the name (after `label` when given), the "Updated" mark when
+// they changed their entries since, the nameplate data and the point of delivery, and the plate.
+function nodeDetails(node, { label = null, headingId = null } = {}) {
+  const facts = Array.isArray(node.facts) ? node.facts : [];
+  const locker = node.locker || {};
+  const updated = formatShortDate(node.updatedAt);
+  return [
+    h('div', { class: 'heading-row node-head' },
+      h('h3', { class: 'node-name', id: headingId, tabindex: '-1' }, label && h('span', { class: 'node-label' }, label), String(node.name)),
+      updated && h('span', { class: 'updated-mark', title: `${label ? 'Your Node' : 'This Node'} changed their entries on ${updated}.` }, lamp('wait'), `Updated ${updated}`)),
+    rowsOf([
+      ...facts.map((fact, i) => [`Nameplate data ${i + 1}`, String(fact)]),
+      ['Point of delivery', String(locker.name ?? '')],
+      ['Locker address', String(locker.address ?? '')],
+      locker.note ? ['Note', String(locker.note)] : null,
+    ]),
+    h('p', { class: 'plate-line' }, h('span', { class: 'plate' }, 'Energy packet rated $25 max')),
+  ];
 }
 
-// ---------- The Santa half ----------
-
-export function renderSending(me, { onChange = () => {}, busy = screenBusy(), onStale = null } = {}) {
-  const ctx = { busy, onStale };
-  let sending = me.sending;
-  let paintStatus = () => {}; // redraws the status controls once they are on the screen
-  const root = h('section', { class: 'half half-sending', 'aria-labelledby': 'sending-title' });
-
-  // Keeps the latest view; false when this half is gone from it (the screen redraws then).
-  function take(next) {
-    onChange(next);
-    if (!next || !next.sending) return false;
-    sending = next.sending;
-    return true;
-  }
-
-  function covered() {
-    const note = h('span', { class: 'note', 'aria-live': 'polite' });
-    const reveal = h('button', { type: 'button', class: 'btn btn-primary' }, 'Reveal your Node');
-    reveal.addEventListener('click', async () => {
-      const res = await send(ctx, reveal, note, () => api.post('/api/me/reveal'), 'Revealing...');
-      if (!res || res.failed || !take(res.next)) return;
-      draw();
-      root.querySelector('.node-name')?.focus();
-    });
-    return [
-      h('p', { class: 'lede' }, 'Your Node is ready.'),
-      h('div', { class: 'action-row' }, reveal, note),
-    ];
-  }
+// The status controls and the pickup code and notes form of a packet the person sends or
+// covers, saved with PUT /api/me/sending. `packet()` reads the packet as it is now; `extra` goes
+// into every request body (a covered packet's nodeId); `take(next)` keeps the fresh view and
+// returns false when this packet is gone from it (the screen redraws then); `suffix` keeps the
+// ids unique when several packets are on the screen.
+function packetEditor({ packet, extra = {}, take, run, suffix = '' }) {
+  const titleId = `status-title${suffix}`;
 
   // The result note sits beside the "Packet status" heading, so it never pushes the buttons down.
   // The Santa sets Generating, In Transmission or Delivered. Received is the Node's to set: once
   // they confirm, it shows as a fixed state with the reason beside it and no buttons.
-  function statusControls() {
-    const row = h('div', { class: 'status-row', role: 'group', 'aria-labelledby': 'status-title' });
-    const note = h('span', { class: 'note', 'aria-live': 'polite' });
-    function paint() {
-      if (sending.status === 'energized') {
-        setNote(note, '');
-        row.classList.add('status-fixed');
-        fill(row,
-          h('span', { class: 'readout' }, lamp(statusLamp(sending.status)), h('strong', {}, statusLabel(sending.status))),
-          h('span', { class: 'note' }, MESSAGES.received));
-        return;
-      }
-      row.classList.remove('status-fixed');
-      const buttons = SANTA_STATUSES.map((key) => {
-        const current = sending.status === key;
-        const button = h('button', { type: 'button', class: 'btn btn-small status-btn', 'aria-pressed': current ? 'true' : 'false' },
-          lamp(current ? statusLamp(key) : 'off'), statusLabel(key));
-        button.addEventListener('click', () => choose(key, button));
-        return button;
-      });
-      fill(row, buttons);
+  const row = h('div', { class: 'status-row', role: 'group', 'aria-labelledby': titleId });
+  const statusNote = h('span', { class: 'note', 'aria-live': 'polite' });
+  function paintStatus() {
+    const { status } = packet();
+    if (status === 'energized') {
+      setNote(statusNote, '');
+      row.classList.add('status-fixed');
+      fill(row,
+        h('span', { class: 'readout' }, lamp(statusLamp(status)), h('strong', {}, statusLabel(status))),
+        h('span', { class: 'note' }, MESSAGES.received));
+      return;
     }
-    async function choose(key, button) {
-      if (sending.status === key) {
-        setNote(note, `Already ${statusLabel(key)}.`);
-        return;
-      }
-      // received: the Node confirmed since this screen loaded, so it reloads to show Received.
-      const res = await send(ctx, button, note, () => api.put('/api/me/sending', { status: key }), 'Saving...',
-        [...STALE, 'received']);
-      if (!res) return; // skipped: another request from this screen is running, and busy left this button alone
-      if (res.stale) return; // the switchboard is reloading
-      if (res.next && !take(res.next)) return;
-      paint(); // busy put back the button's text only, so the lamps are drawn again either way
-      if (res.next) {
-        setNote(note, 'Saved.', 'ok');
-        row.querySelector('[aria-pressed="true"]')?.focus();
-      }
+    row.classList.remove('status-fixed');
+    fill(row, SANTA_STATUSES.map((key) => {
+      const current = status === key;
+      const button = h('button', { type: 'button', class: 'btn btn-small status-btn', 'aria-pressed': current ? 'true' : 'false' },
+        lamp(current ? statusLamp(key) : 'off'), statusLabel(key));
+      button.addEventListener('click', () => choose(key, button));
+      return button;
+    }));
+  }
+  async function choose(key, button) {
+    if (packet().status === key) {
+      setNote(statusNote, `Already ${statusLabel(key)}.`);
+      return;
     }
-    paintStatus = paint;
-    paint();
-    return [h('div', { class: 'sub-head' }, h('h4', { class: 'sub-title', id: 'status-title' }, 'Packet status'), note), row];
+    // A stale 409 (received: the Node confirmed since this screen loaded) reloads the switchboard.
+    const res = await run(button, () => api.put('/api/me/sending', { status: key, ...extra }), { label: 'Saving...', note: statusNote });
+    if (!res) return; // skipped: another request from this screen is running, and busy left this button alone
+    if (res.stale) return; // the switchboard is reloading
+    if (!res.error && !take(res.value)) return;
+    paintStatus(); // busy put back the button's text only, so the lamps are drawn again either way
+    if (!res.error) {
+      setNote(statusNote, 'Saved.', 'ok');
+      row.querySelector('[aria-pressed="true"]')?.focus();
+    }
+  }
+  paintStatus();
+
+  const code = textField({ id: `p-pickupCode${suffix}`, label: 'Pickup code', max: LIMITS.pickupCodeMax, value: packet().pickupCode });
+  const notes = textField({
+    id: `p-notes${suffix}`, label: 'Notes for your Node', max: LIMITS.packetNotesMax, value: packet().notes, tag: 'textarea', attrs: { rows: 3 },
+  });
+  const fields = { pickupCode: code, notes };
+  const note = h('span', { class: 'note', 'aria-live': 'polite' }, SAVE_HINT);
+  const save = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Save');
+  const hint = () => { if (!note.classList.contains('error')) setNote(note, SAVE_HINT); };
+  code.control.addEventListener('input', hint);
+  notes.control.addEventListener('input', hint);
+
+  async function submit(event) {
+    event.preventDefault();
+    const clean = cleanPacket({ pickupCode: code.control.value, notes: notes.control.value });
+    if (!clean.ok) {
+      markErrors(fields, clean.errors);
+      setNote(note, 'Fix the marked fields to save.', 'error');
+      return;
+    }
+    markErrors(fields, {});
+    const res = await run(save, () => api.put('/api/me/sending', { ...clean.value, ...extra }), {
+      label: 'Saving...',
+      note,
+      onError: (err) => setNote(note, formErrorText(fields, err), 'error'),
+    });
+    if (!res) {
+      setNote(note, SAVE_HINT); // skipped: another request from this screen was running
+      return;
+    }
+    if (res.error || !take(res.value)) return;
+    paintStatus(); // the Node may have confirmed meanwhile
+    code.control.value = packet().pickupCode;
+    notes.control.value = packet().notes;
+    code.counter();
+    notes.counter();
+    setNote(note, `Saved. ${SAVE_HINT}`, 'ok');
   }
 
-  function packetForm() {
-    const code = textField('pickupCode', 'Pickup code', LIMITS.pickupCodeMax, sending.pickupCode, 'input');
-    const notes = textField('notes', 'Notes for your Node', LIMITS.packetNotesMax, sending.notes, 'textarea');
-    const fields = { pickupCode: code, notes };
-    const note = h('span', { class: 'note', 'aria-live': 'polite' }, SAVE_HINT);
-    const save = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Save');
-    const hint = () => { if (!note.classList.contains('error')) setNote(note, SAVE_HINT); };
-    code.control.addEventListener('input', hint);
-    notes.control.addEventListener('input', hint);
-
-    // Marks each field's problem; a problem with no field here comes back to show beside Save.
-    function showErrors(errors) {
-      let first = null;
-      for (const [key, field] of Object.entries(fields)) {
-        field.setError(errors[key]);
-        if (errors[key] && !first) first = field.control;
-      }
-      first?.focus();
-      const other = Object.keys(errors).find((key) => !fields[key] && errors[key]);
-      return other ? String(errors[other]) : null;
-    }
-
-    async function submit(event) {
-      event.preventDefault();
-      const clean = cleanPacket({ pickupCode: code.control.value, notes: notes.control.value });
-      if (!clean.ok) {
-        showErrors(clean.errors);
-        setNote(note, 'Fix the marked fields to save.', 'error');
-        return;
-      }
-      showErrors({});
-      const res = await send(ctx, save, note, () => api.put('/api/me/sending', clean.value), 'Saving...');
-      if (!res) {
-        setNote(note, SAVE_HINT); // skipped: another request from this screen was running
-        return;
-      }
-      if (res.failed) {
-        const err = res.failed;
-        if (!err.handled && err.code === 'invalid' && err.data && err.data.errors) {
-          setNote(note, showErrors(err.data.errors) || 'Fix the marked fields to save.', 'error');
-        }
-        return;
-      }
-      if (!take(res.next)) return;
-      paintStatus(); // the Node may have confirmed meanwhile
-      code.control.value = sending.pickupCode;
-      notes.control.value = sending.notes;
-      code.counter();
-      notes.counter();
-      setNote(note, `Saved. ${SAVE_HINT}`, 'ok');
-    }
-
-    return h('form', { class: 'packet-form', onsubmit: submit, novalidate: true },
+  return [
+    h('div', { class: 'sub-head' }, h('h4', { class: 'sub-title', id: titleId }, 'Packet status'), statusNote),
+    row,
+    h('h4', { class: 'sub-title' }, 'For your Node'),
+    h('form', { class: 'packet-form', onsubmit: submit, novalidate: true },
       h('div', { class: 'fieldset' }, code.el, notes.el),
-      h('div', { class: 'action-row' }, save, note));
+      h('div', { class: 'action-row' }, save, note)),
+  ];
+}
+
+// ---------- The Santa half ----------
+
+export function renderSending(me, { onChange = () => {}, run = makeRunner() } = {}) {
+  let sending = me.sending;
+  const root = h('section', { class: 'half half-sending', 'aria-labelledby': 'sending-title' });
+
+  // Keeps the latest view; false when this half is gone from it (the screen redraws then) or an
+  // admin took the packet over meanwhile (this half redraws to say so).
+  function take(next) {
+    onChange(next);
+    if (!next || !next.sending) return false;
+    const takenOver = Boolean(next.sending.takenOver) && !sending.takenOver;
+    sending = next.sending;
+    if (takenOver) draw();
+    return !takenOver;
+  }
+
+  // Before Reveal. After Wire in, Take out or Hand back re-pointed the packet, the line says the
+  // Node changed (Claude's call: in place of "Your Node is ready.").
+  function covered() {
+    const note = h('span', { class: 'note', 'aria-live': 'polite' });
+    const reveal = h('button', { type: 'button', class: 'btn btn-primary' }, 'Reveal your Node');
+    reveal.addEventListener('click', async () => {
+      const res = await run(reveal, () => api.post('/api/me/reveal'), { label: 'Revealing...', note });
+      if (!res || res.error || !take(res.value)) return;
+      draw();
+      root.querySelector('.node-name')?.focus();
+    });
+    const changed = formatShortDate(sending.changedAt);
+    return [
+      h('p', { class: 'lede' }, changed ? `Your Node changed on ${changed}. Reveal your new Node.` : 'Your Node is ready.'),
+      h('div', { class: 'action-row' }, reveal, note),
+    ];
   }
 
   function revealed() {
-    const node = sending.node;
-    const facts = Array.isArray(node.facts) ? node.facts : [];
-    const locker = node.locker || {};
-    const updated = formatShortDate(node.updatedAt);
     return [
-      h('div', { class: 'heading-row node-head' },
-        h('h3', { class: 'node-name', tabindex: '-1' }, h('span', { class: 'node-label' }, 'Your Node: '), String(node.name)),
-        updated && h('span', { class: 'updated-mark', title: `Your Node changed their entries on ${updated}.` }, lamp('wait'), `Updated ${updated}`)),
-      rowsOf([
-        ...facts.map((fact, i) => [`Nameplate data ${i + 1}`, String(fact)]),
-        ['Point of delivery', String(locker.name ?? '')],
-        ['Locker address', String(locker.address ?? '')],
-        locker.note ? ['Note', String(locker.note)] : null,
-      ]),
-      h('p', { class: 'plate-line' }, h('span', { class: 'plate' }, 'Energy packet rated $25 max')),
-      statusControls(),
-      h('h4', { class: 'sub-title' }, 'For your Node'),
-      packetForm(),
+      nodeDetails(sending.node, { label: 'Your Node: ' }),
+      packetEditor({ packet: () => sending, take, run }),
     ];
   }
 
   function draw() {
-    fill(root,
-      h('h2', { class: 'half-title', id: 'sending-title' }, 'You are a Secret Substation'),
-      sending.revealed && sending.node ? revealed() : covered());
+    let content;
+    if (sending.takenOver) content = h('p', { class: 'lede' }, MESSAGES.taken_over);
+    else content = sending.revealed && sending.node ? revealed() : covered();
+    fill(root, h('h2', { class: 'half-title', id: 'sending-title' }, 'You are a Secret Substation'), content);
   }
 
   draw();
   return root;
+}
+
+// ---------- Nodes you cover ----------
+
+// The Nodes an admin took over as Santa (`me.covering`), one block each, already revealed, with
+// the same status, pickup code and notes controls as the Santa half; each saves with its Node's
+// id. Every id in a block ends in that id, so they stay unique beside the Santa half. `note`
+// (when a Node was handed back meanwhile) shows under the heading, also when no Node is left.
+export function renderCovering(me, { onChange = () => {}, run = makeRunner(), note = '' } = {}) {
+  const items = Array.isArray(me.covering) ? me.covering : [];
+
+  function block(first) {
+    const nodeId = first.nodeId;
+    let item = first;
+    // A fresh view without this Node: onChange has redrawn the screen with the note.
+    const take = (next) => {
+      onChange(next);
+      const fresh = next && Array.isArray(next.covering) ? next.covering.find((c) => c.nodeId === nodeId) : null;
+      if (!fresh) return false;
+      item = fresh;
+      return true;
+    };
+    const headingId = `cover-node-${nodeId}`;
+    return h('section', { class: 'cover-block', 'aria-labelledby': headingId },
+      nodeDetails(item.node, { headingId }),
+      packetEditor({ packet: () => item, extra: { nodeId }, take, run, suffix: `-${nodeId}` }));
+  }
+
+  return h('section', { class: 'half covering', 'aria-labelledby': 'covering-title' },
+    // The note sits beside the heading, so it never pushes the blocks down.
+    h('div', { class: 'heading-row' },
+      h('h2', { class: 'half-title', id: 'covering-title' }, 'Nodes you cover'),
+      note && h('span', { class: 'note caution cover-note', role: 'status' }, note)),
+    items.length > 0 && h('p', { class: 'lede' }, 'You took over as Secret Substation for these Nodes. They are never told.'),
+    items.map(block));
 }
 
 // ---------- The Node half ----------
@@ -255,8 +232,7 @@ export function renderSending(me, { onChange = () => {}, busy = screenBusy(), on
 // The Node can confirm once the packet has shipped (In Transmission or Delivered).
 const CAN_CONFIRM = ['transmission', 'delivered'];
 
-export function renderReceiving(me, { onChange = () => {}, busy = screenBusy(), onStale = null } = {}) {
-  const ctx = { busy, onStale };
+export function renderReceiving(me, { onChange = () => {}, run = makeRunner() } = {}) {
   let receiving = me.receiving;
   let confirming = false;
   const statusNote = h('span', { class: 'note', 'aria-live': 'polite' });
@@ -283,19 +259,16 @@ export function renderReceiving(me, { onChange = () => {}, busy = screenBusy(), 
       content.querySelector('.pickup-row .btn')?.focus();
     } }, 'Cancel');
     yes.addEventListener('click', async () => {
-      const res = await send(ctx, yes, note, () => api.post('/api/me/picked-up'), 'Saving...');
-      if (!res || res.failed) return;
-      onChange(res.next);
-      if (!res.next || !res.next.receiving) return;
-      receiving = res.next.receiving;
+      const res = await run(yes, () => api.post('/api/me/picked-up'), { label: 'Saving...', note });
+      if (!res || res.error) return;
+      onChange(res.value);
+      if (!res.value || !res.value.receiving) return;
+      receiving = res.value.receiving;
       confirming = false;
       draw();
       setNote(statusNote, 'Thanks. Your Secret Substation can see you received it.', 'ok');
     });
-    return h('div', { class: 'confirm pickup-confirm' },
-      h('span', { class: 'confirm-text', role: 'alert' }, 'Got your energy packet? It moves to Received.'),
-      h('span', { class: 'confirm-buttons' }, yes, cancel),
-      note);
+    return confirmRow({ question: 'Got your energy packet? It moves to Received.', yes, cancel, note, className: 'pickup-confirm' });
   }
 
   function draw() {

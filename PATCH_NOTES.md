@@ -2,6 +2,26 @@
 
 What changed in each release of the site, newest first.
 
+## 1.2 (December 3, 2026)
+
+Finding your Amazon locker
+- On the Yes form, type a city or ZIP under Find a locker near and press Show lockers: a map shows an Amazon Locker near that place.
+- Open the full search in Google Maps lists every locker around it with names and addresses. Copy the one you want into the fields. The page never asks where you are.
+
+Joining late and dropping out
+- After the grid is energized, someone who was not in the loop can still say Yes, and an admin can wire them in. Nobody's Node notices.
+- If someone has to drop out, an admin can take them out of the loop: their Secret Substation sends to their Node instead.
+- If your Node changes, your switchboard says so and shows Reveal again.
+
+Your switchboard
+- The header shows who is signed in.
+- The switchboard is wider on a computer screen.
+
+Admins
+- The Control Center always shows the Secret Substation, Status and Pickup code columns, sorts and filters by status, and is wider, with more room for the nameplate data.
+- An admin can take over as Secret Substation for any Node, for example when the Santa has stopped answering, and hand it back later. Covered Nodes show on the admin's own switchboard.
+- On the Home board, signed-in admins see who each packet is from. Everyone else sees the board as before.
+
 ## 1.1 (December 2, 2026)
 
 Energizing the grid

@@ -1,20 +1,14 @@
 // The Grid status board (home page). Before the draw: who joined, and the counts. After the
 // draw: each Node in the draw with their energy packet's status lamp, and the totals.
-// Never shows Santas, lockers, nameplate data or codes (the Worker never sends them).
+// Never shows lockers, nameplate data or codes (the Worker never sends them). Santas show only
+// when the Worker sends them, which it does for a signed-in admin alone.
 import { h, fill, plural } from '../dom.js';
 import { api } from '../api.js';
 import * as store from '../store.js';
 import { statusLabel, statusLamp, statusCounts } from '../status.js';
+import { formatDrawDate } from '../dates.js';
 import { lamp } from './lamp.js';
 import { loadErrorBand } from './band.js';
-
-// "2026-12-10" -> "Thu, Dec 10" (read as a calendar date, never shifted by time zone).
-export function formatDrawDate(ymd) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || '');
-  if (!m) return null;
-  const date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-}
 
 // The studio label above the title, as on Pulse Check's start page (shown in capitals by CSS).
 function presents() {
@@ -38,8 +32,7 @@ export function renderBoard() {
     const when = formatDrawDate(data.drawDate);
     fill(datePlate, when ? `Grid energizes ${when}` : 'Energize date to come');
     datePlate.hidden = false;
-    fill(legend, h('span', { class: 'legend-item' }, lamp('on'),
-      'Connected: joined the exchange. Secret Substations never show on the board.'));
+    fill(legend, h('span', { class: 'legend-item' }, lamp('on'), 'Connected: joined the exchange.'));
 
     fill(band,
       h('span', { class: 'readout' }, lamp('on'),
@@ -64,16 +57,19 @@ export function renderBoard() {
 
   // After the draw: the board only has `nodes` once the grid is energized. The band shows how
   // many Nodes are in the draw and a count for each of the four statuses (counted here from
-  // `nodes`); the legend has one entry per status with its lamp.
+  // `nodes`); the legend has one entry per status with its lamp, and for an admin a note at the
+  // line's right end that the names beside the lamps show to admins only.
   function showDrawn(data) {
     const nodes = data.nodes;
     const counts = statusCounts(nodes);
+    // The Worker adds each Node's Santa (`santa`) only for a signed-in admin.
+    const withSantas = nodes.some((node) => typeof node.santa === 'string');
 
     fill(datePlate, 'Grid energized');
     datePlate.hidden = false;
     fill(legend,
       counts.map((s) => h('span', { class: 'legend-item' }, lamp(s.lamp), s.label)),
-      h('span', { class: 'legend-item' }, 'Secret Substations never show on the board.'));
+      withSantas && h('span', { class: 'legend-note' }, 'Secret Substation names show to admins only.'));
 
     fill(band,
       h('span', { class: 'readout' }, h('strong', { class: 'count' }, String(nodes.length)), ` ${nodes.length === 1 ? 'Node' : 'Nodes'} in the draw`),
@@ -88,7 +84,8 @@ export function renderBoard() {
       nodes.map((node, i) => h('li', { class: 'feeder' },
         lamp(statusLamp(node.status), i),
         h('span', { class: 'feeder-name' }, String(node.name)),
-        h('span', { class: 'feeder-status' }, statusLabel(node.status))))));
+        h('span', { class: 'feeder-status' }, statusLabel(node.status)),
+        typeof node.santa === 'string' && h('span', { class: 'feeder-status feeder-santa' }, `From: ${node.santa}`)))));
   }
 
   function showBoard(data) {

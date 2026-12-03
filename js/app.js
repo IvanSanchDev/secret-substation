@@ -1,6 +1,5 @@
 // The shell: hash routes, the grid code gate, the header.
-import { fill } from './dom.js';
-import { setAuthHandlers } from './api.js';
+import { setAuthHandlers, api } from './api.js';
 import * as store from './store.js';
 import { renderGate } from './views/gate.js';
 import { renderBoard } from './views/board.js';
@@ -8,11 +7,13 @@ import { renderAbout } from './views/about.js';
 import { renderSignin } from './views/signin.js';
 import { renderMe } from './views/me.js';
 import { renderAdmin } from './views/admin.js';
+import { updateHeader as drawHeader } from './header.js';
 import { startSnow } from './snow.js';
 
 const view = document.getElementById('view');
 const accountButton = document.getElementById('account-button');
 const adminButton = document.getElementById('admin-button');
+const signedInLabel = document.getElementById('signed-in');
 const homeButton = document.getElementById('home-button');
 const aboutButton = document.getElementById('about-button');
 let flash = null; // a note for the next screen, such as "Please sign in again."
@@ -29,11 +30,12 @@ const ROUTES = {
 };
 
 function updateHeader(hasCode) {
-  const signedIn = Boolean(store.get('token'));
-  accountButton.hidden = !hasCode;
-  adminButton.hidden = !(hasCode && signedIn && store.isAdmin());
-  accountButton.setAttribute('href', signedIn ? '#/me' : '#/signin');
-  fill(accountButton, signedIn ? 'Your switchboard' : 'Sign in');
+  drawHeader({ accountButton, adminButton, signedInLabel }, {
+    hasCode,
+    signedIn: Boolean(store.get('token')),
+    isAdmin: store.isAdmin(),
+    name: store.get('name'),
+  });
 }
 
 function render() {
@@ -70,4 +72,16 @@ setAuthHandlers({
 
 window.addEventListener('hashchange', render);
 render();
+// A session from v1.1 has no stored name: ask once, then show it in the header. On the
+// switchboard (#/me) there is no need: it reads the person and stores the name itself.
+if (store.get('gridCode') && store.get('token') && !store.get('name') && location.hash !== '#/me') {
+  api.get('/api/me').then((me) => {
+    if (me && me.name && store.get('token')) {
+      store.set('name', me.name);
+      updateHeader(Boolean(store.get('gridCode')));
+    }
+  }).catch(() => {
+    // The label stays hidden until the next switchboard visit stores the name.
+  });
+}
 startSnow(document.querySelector('.snowfall'));

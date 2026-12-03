@@ -1,17 +1,9 @@
 // Plain words for every error code the Worker sends (and "offline" from api.js), in one place.
 // No DOM here, so Node tests can import it. A text is a string, or a function of the error's data.
 import { DRAW_MIN } from './limits.js';
+import { formatUntil } from './dates.js';
 
 const GENERIC = 'Something went wrong on the grid. Try again in a moment.';
-
-// "2026-12-02T15:45:00.000Z" -> "3:45 PM" today, or "Thu, Dec 10, 3:45 PM" on another day.
-function formatUntil(iso) {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  if (date.toDateString() === new Date().toDateString()) return time;
-  return `${date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}, ${time}`;
-}
 
 const plural = (n, one, many) => (n === 1 ? one : many);
 
@@ -64,10 +56,29 @@ export const MESSAGES = {
   not_drawn: 'The grid is not energized yet.',
   opened: 'A Secret Substation has already revealed their Node, so the draw cannot be undone.',
 
+  // Changes to the loop after the draw
+  not_yes: 'They have not said Yes. They sign up Yes first, then you can wire them in.',
+  in_loop: 'They are already in the loop.',
+  not_in_loop: 'They are not in the loop.',
+  no_room: 'Every Santa has shipped, so there is no place to wire in a newcomer. Take over a Node instead, or wire them in next season.',
+  wire_busy: 'Someone changed the loop at the same moment. Try Wire in again.',
+  santa_shipped: 'Their Santa already shipped. Take over their Node instead, so the Node still gets a packet, or keep them in.',
+  santa_covered: 'An admin covers the packet coming to them. Hand it back first, then take them out.',
+  shipped: 'They already shipped to their Node. Keep them in.',
+  covering: 'Hand back the Nodes they cover first.',
+  loop_too_small: `Taking them out would leave fewer than ${DRAW_MIN} in the loop, and then everyone could work out their Santa. Keep them in.`,
+  takeout_busy: 'Someone changed the loop at the same moment. Try Take out again.',
+  own_node: 'That is your own Node: you would be your own Secret Substation. Another admin can take it over.',
+  already_yours: 'You already send or cover this packet.',
+  covered: 'Another admin already covers this Node. Hand it back first.',
+  not_covered: 'Nobody covers this Node any more.',
+
   // Energy packets
   not_revealed: 'Reveal your Node first.',
   not_shipped: 'The energy packet is still Generating, so it cannot be marked received yet.',
   received: 'Your Node has already confirmed they received it.',
+  taken_over: 'An admin has taken over as Santa for your Node. You have nothing to send this season.',
+  not_covering: 'You no longer cover that Node.',
 };
 
 // The words to show for an error. An `invalid` error with field messages gives its first one;
@@ -83,4 +94,19 @@ export function messageFor(err, fallback) {
   if (typeof text === 'function') return text(data);
   if (text) return text;
   return fallback || GENERIC;
+}
+
+// Codes that, at 409, mean the screen is out of date (the draw was done or undone, a Santa
+// revealed, the Node confirmed, the roster, the loop or the season changed while the page was
+// open; not_revealed: the Santa's packet was re-pointed to a new Node; the Take over and Hand
+// back codes: an admin took over or handed back a Node meanwhile). The screen reloads instead of
+// keeping a stale view with an error under it.
+export const STALE_CODES = Object.freeze([
+  'not_drawn', 'already_drawn', 'opened', 'received', 'in_draw', 'demo_exists', 'too_few', 'last_admin', 'closed',
+  'not_yes', 'in_loop', 'not_in_loop', 'not_revealed',
+  'taken_over', 'covered', 'not_covered', 'not_covering', 'own_node', 'already_yours',
+]);
+
+export function isStale(err) {
+  return Boolean(err) && err.status === 409 && STALE_CODES.includes(err.code);
 }

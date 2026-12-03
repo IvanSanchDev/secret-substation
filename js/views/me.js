@@ -1,40 +1,47 @@
 // Your switchboard: answer Yes or No, enter nameplate data and a point of delivery, review it.
 // After the draw: the Santa half and the Node half (views/packets.js), and your entries.
-import { h, fill, screenBusy, setNote } from '../dom.js';
+import { h, fill, setNote } from '../dom.js';
 import { api } from '../api.js';
-import { messageFor } from '../messages.js';
+import { MESSAGES } from '../messages.js';
+import { makeRunner } from '../runner.js';
 import { cleanSignup, LIMITS } from '../limits.js';
 import * as store from '../store.js';
+import { formatDrawDate } from '../dates.js';
 import { lamp } from './lamp.js';
-import { formatDrawDate } from './board.js';
 import { loadErrorBand } from './band.js';
-import { renderSending, renderReceiving } from './packets.js';
+import { textField, markErrors, formErrorText } from './fields.js';
+import { lockerMapUrl, lockerSearchUrl } from '../lockermap.js';
+import { renderSending, renderReceiving, renderCovering } from './packets.js';
 
 const FACT_LABELS = ['Fun fact or something you like', 'Another fun fact or favorite', 'One more: a hobby, a treat, a wish'];
-const ERROR_ORDER = ['fact1', 'fact2', 'fact3', 'lockerName', 'lockerAddress', 'lockerNote'];
 
 export function renderMe({ go, refreshHeader }) {
   let me = null;
-  let screen = 'prompt'; // prompt | confirmNo | form | summary | declined | switchboard | closed
-  const busy = screenBusy();
+  let screen = 'prompt'; // prompt | confirmNo | form | summary | declined | switchboard
+  // One runner for the screen. onStale: the draw was done or undone or sign-up closed while the
+  // page was open, so the whole switchboard loads again instead of keeping a stale screen with
+  // an error under it.
+  const run = makeRunner({ onStale: load });
 
   const band = h('div', { class: 'band', 'aria-live': 'polite' }, h('span', { class: 'band-note' }, 'Reading your switchboard...'));
   const body = h('div', { class: 'panel-body' });
   const root = h('section', { class: 'panel me', 'aria-labelledby': 'me-title' }, band, body);
 
-  const open = () => me && me.phase === 'signup';
   // In the draw: the grid is energized and this person sends or receives a packet.
   const inDraw = (view) => Boolean(view && view.phase === 'drawn' && (view.sending || view.receiving));
+  // Yes and No are open during sign-up, and after the draw to anyone not in the loop (a late
+  // joiner says Yes, then an admin wires them in).
+  const open = () => Boolean(me) && (me.phase === 'signup' || (me.phase === 'drawn' && !inDraw(me)));
+  const energized = () => Boolean(me) && me.phase === 'drawn';
 
   async function signOut(button) {
-    const done = await busy(button, async () => {
+    const done = await run(button, async () => {
       try {
         await api.post('/api/signout');
       } catch {
         // The token may already be gone; leaving this device is what matters.
       }
-      return true;
-    }, 'Signing out...');
+    }, { label: 'Signing out...' });
     if (!done) return; // a request from this screen was already running
     store.clearSession();
     go('#/signin');
@@ -48,31 +55,49 @@ export function renderMe({ go, refreshHeader }) {
       h('span', { class: 'band-side' }, switchBtn));
   }
 
-  function setMe(next) {
+  // `coverNote`: shown in "Nodes you cover" after this redraw (a Node was handed back meanwhile);
+  // any other redraw clears it.
+  let coverNote = '';
+  function setMe(next, note = '') {
     me = next;
+    coverNote = note;
     store.setAdmin(me.isAdmin);
+    store.set('name', me.name);
     refreshHeader();
     drawBand();
     screen = homeScreen();
     draw();
   }
 
-  // The screen a person comes back to: after the draw, their switchboard or the closed note.
+  // The screen a person comes back to: their switchboard when in the loop, else the sign-up screens.
   function homeScreen() {
-    if (me.phase === 'drawn') return inDraw(me) ? 'switchboard' : 'closed';
+    if (inDraw(me)) return 'switchboard';
     return me.answer === 'yes' ? 'summary' : me.answer === 'no' ? 'declined' : 'prompt';
   }
 
-  // A half changed its packet: keep the fresh view without redrawing the halves (so text typed
-  // in the other half stays). If the person is no longer in the draw, the whole screen redraws.
+  // A half (or a Node they cover) changed its packet: keep the fresh view without redrawing (so
+  // text typed in another part stays). If the person joined or left the draw, or the Nodes they
+  // cover changed (another admin handed one back between the save and its fresh read), the whole
+  // screen redraws, with a note in "Nodes you cover" when one is gone.
+  const coveredIds = (view) => (Array.isArray(view && view.covering) ? view.covering : []).map((c) => c.nodeId);
   function packetChanged(next) {
     if (!next) return;
-    if (!inDraw(next)) {
-      setMe(next);
+    const was = coveredIds(me);
+    const now = coveredIds(next);
+    const lost = was.some((id) => !now.includes(id));
+    if (inDraw(next) !== inDraw(me) || lost || now.some((id) => !was.includes(id))) {
+      setMe(next, lost ? MESSAGES.not_covering : '');
       return;
     }
     me = next;
     drawBand();
+  }
+
+  // An admin's "Nodes you cover" (also when the last one just went, to say so), or nothing.
+  function coveringSection() {
+    return coveredIds(me).length || coverNote
+      ? renderCovering(me, { onChange: packetChanged, run, note: coverNote })
+      : null;
   }
 
   function heading(text, extra) {
@@ -81,19 +106,11 @@ export function renderMe({ go, refreshHeader }) {
 
   // ---------- screens ----------
 
-  function drawClosed() {
-    fill(body, heading('Sign-up is closed'),
-      h('p', { class: 'lede' }, 'The grid has been energized. Sign-ups are closed for this season.'));
-  }
-
   function drawPrompt() {
-    if (!open()) {
-      drawClosed();
-      return;
-    }
     fill(body,
       heading('Join the Secret Substation exchange?'),
-      h('p', { class: 'lede' }, 'Say yes and you give a few nameplate data entries and a point of delivery. Your Secret Substation will send you an energy packet rated $25 max.'),
+      h('p', { class: 'lede' }, 'Say yes and you give a few nameplate data entries and a point of delivery. Your Secret Substation will send you an energy packet rated $25 max.',
+        energized() && ' The grid is already energized. Say Yes and an admin can wire you in.'),
       h('div', { class: 'action-row' },
         h('button', { type: 'button', class: 'btn btn-primary', onclick: () => { screen = 'form'; draw(); } }, 'Yes'),
         h('button', { type: 'button', class: 'btn', onclick: () => { screen = 'confirmNo'; draw(); } }, 'No')));
@@ -103,17 +120,8 @@ export function renderMe({ go, refreshHeader }) {
     const status = h('span', { class: 'note', 'aria-live': 'polite' });
     const sure = h('button', { type: 'button', class: 'btn btn-primary' }, 'Yes, lock me out');
     sure.addEventListener('click', async () => {
-      let next;
-      try {
-        next = await busy(sure, () => {
-          fill(status, '');
-          return api.put('/api/me/answer', { answer: 'no' });
-        }, 'Saving...');
-      } catch (err) {
-        if (!err.handled) setNote(status, messageFor(err), 'error');
-        return;
-      }
-      if (next) setMe(next);
+      const res = await run(sure, () => api.put('/api/me/answer', { answer: 'no' }), { label: 'Saving...', note: status });
+      if (res && !res.error) setMe(res.value);
     });
     fill(body,
       heading('Are you sure?'),
@@ -149,7 +157,9 @@ export function renderMe({ go, refreshHeader }) {
     const when = formatDrawDate(me.drawDate);
     fill(body,
       heading('You are on the exchange', h('span', { class: 'plate' }, 'Energy packets rated $25 max')),
-      h('p', { class: 'connected' }, lamp('on'), `You're connected. The grid energizes ${when ? `on ${when}` : 'soon'}.`),
+      h('p', { class: 'connected' }, lamp('on'), energized()
+        ? "You're connected. The grid is already energized, so an admin will wire you in."
+        : `You're connected. The grid energizes ${when ? `on ${when}` : 'soon'}.`),
       entriesList(),
       open() && h('div', { class: 'action-row' },
         h('button', { type: 'button', class: 'btn', onclick: () => { screen = 'form'; draw(); } }, 'Edit'),
@@ -159,9 +169,7 @@ export function renderMe({ go, refreshHeader }) {
   // After the draw: what you send, what is coming to you, and your own entries (Edit keeps Yes;
   // there is no No any more).
   function drawSwitchboard() {
-    // onStale: the draw was undone or the season closed while the page was open, so the whole
-    // switchboard loads again instead of keeping a stale screen with an error under it.
-    const opts = { onChange: packetChanged, busy, onStale: load };
+    const opts = { onChange: packetChanged, run };
     const sendingHalf = me.sending ? renderSending(me, opts) : null;
     const receivingHalf = me.receiving ? renderReceiving(me, opts) : null;
     const entries = h('div', { class: 'entries' },
@@ -171,107 +179,98 @@ export function renderMe({ go, refreshHeader }) {
         h('button', { type: 'button', class: 'btn', onclick: () => { screen = 'form'; draw(); } }, 'Edit'),
         h('span', { class: 'note' }, 'Your Secret Substation sees what you change, with its date.')));
     (receivingHalf || sendingHalf).append(entries);
-    fill(body, heading('Your switchboard'), h('div', { class: 'halves' }, sendingHalf, receivingHalf));
+    fill(body, heading('Your switchboard'), h('div', { class: 'halves' }, sendingHalf, receivingHalf), coveringSection());
   }
 
   function drawForm() {
-    const fieldRefs = {};
-    function field(key, label, max, value, opts = {}) {
-      const input = h('input', {
-        id: `f-${key}`,
-        type: 'text',
-        maxlength: max + 20, // a little slack so the counter can warn instead of silently cutting text
-        autocomplete: 'off',
-        'aria-describedby': `n-${key}`,
-        ...opts,
-      });
-      input.value = value || '';
-      const side = h('span', { id: `n-${key}`, class: 'field-note' });
-      const counter = () => {
-        const len = input.value.trim().length;
-        const near = len >= max * 0.8;
-        side.querySelector('.count-note')?.remove();
-        if (near) side.append(h('span', { class: `count-note${len > max ? ' over' : ''}` }, `${len}/${max}`));
-      };
-      const error = h('span', { class: 'error-note' });
-      side.append(error);
-      input.addEventListener('input', () => {
-        if (input.getAttribute('aria-invalid')) {
-          input.removeAttribute('aria-invalid');
-          fill(error, '');
-        }
-        counter();
-      });
-      fieldRefs[key] = { input, error };
-      counter();
-      return h('div', { class: 'field' }, h('div', { class: 'field-head' }, h('label', { for: `f-${key}` }, label), side), input);
-    }
-
-    function showErrors(errors) {
-      let firstBad = null;
-      for (const key of ERROR_ORDER) {
-        const ref = fieldRefs[key];
-        const message = errors[key];
-        if (message) {
-          ref.input.setAttribute('aria-invalid', 'true');
-          fill(ref.error, String(message));
-          firstBad = firstBad || ref.input;
-        } else {
-          ref.input.removeAttribute('aria-invalid');
-          fill(ref.error, '');
-        }
-      }
-      if (firstBad) firstBad.focus();
-      // A message for a field this form does not show must not vanish.
-      const unmatched = Object.keys(errors).find((key) => !ERROR_ORDER.includes(key) && errors[key]);
-      return unmatched ? String(errors[unmatched]) : null;
-    }
-
     const status = h('span', { class: 'note', 'aria-live': 'polite' });
     const save = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Save');
     const existingFacts = me.answer === 'yes' ? me.facts : [];
     const existingLocker = me.answer === 'yes' ? me.locker : {};
 
-    const facts = FACT_LABELS.map((label, i) => field(`fact${i + 1}`, label, LIMITS.factMax, existingFacts[i]));
-    const lockerFields = [
-      field('lockerName', 'Amazon locker name', LIMITS.lockerNameMax, existingLocker.name),
-      field('lockerAddress', 'Locker address', LIMITS.lockerAddressMax, existingLocker.address),
-      field('lockerNote', 'Note for your Secret Substation (optional)', LIMITS.lockerNoteMax, existingLocker.note),
-    ];
+    // Ids f-<key>; the keys are the Worker's error keys, in the order the form shows them.
+    const field = (key, label, max, value) => textField({ id: `f-${key}`, label, max, value });
+    const fields = {
+      fact1: field('fact1', FACT_LABELS[0], LIMITS.factMax, existingFacts[0]),
+      fact2: field('fact2', FACT_LABELS[1], LIMITS.factMax, existingFacts[1]),
+      fact3: field('fact3', FACT_LABELS[2], LIMITS.factMax, existingFacts[2]),
+      lockerName: field('lockerName', 'Amazon locker name', LIMITS.lockerNameMax, existingLocker.name),
+      lockerAddress: field('lockerAddress', 'Locker address', LIMITS.lockerAddressMax, existingLocker.address),
+      lockerNote: field('lockerNote', 'Note for your Secret Substation (optional)', LIMITS.lockerNoteMax, existingLocker.note),
+    };
+    const facts = [fields.fact1.el, fields.fact2.el, fields.fact3.el];
+    const lockerFields = [fields.lockerName.el, fields.lockerAddress.el, fields.lockerNote.el];
+
+    // The locker finder: a map of Amazon Lockers near a city or ZIP, and a link to the full
+    // search in Google Maps (the map pins one place only). Both are made on the first press, so
+    // nothing loads from Google before the person asks; later presses move them.
+    const place = textField({ id: 'f-mapq', label: 'Find a locker near (city or ZIP)', value: existingLocker.address });
+    const mapSlot = h('div', { class: 'locker-map-slot' });
+    const finderNote = h('span', { class: 'note' }, 'Copy the locker\'s name and address into the fields.');
+    let map = null;
+    let searchLink = null;
+    function showLockers() {
+      const where = place.control.value.trim();
+      const src = lockerMapUrl(where);
+      if (!src) {
+        place.setError('Type a city or ZIP first.');
+        place.control.focus();
+        return;
+      }
+      place.setError('');
+      const title = `Map of Amazon Lockers near ${where}`;
+      const href = lockerSearchUrl(where);
+      if (map) {
+        map.setAttribute('src', src);
+        map.setAttribute('title', title);
+        searchLink.setAttribute('href', href);
+      } else {
+        map = h('iframe', { class: 'locker-map', src, title, referrerpolicy: 'no-referrer', loading: 'lazy' });
+        mapSlot.append(map);
+        searchLink = h('a', { class: 'locker-search', href, target: '_blank', rel: 'noopener noreferrer' },
+          'Open the full search in Google Maps');
+        finderNote.append(' ', searchLink);
+      }
+    }
+    // Enter in the box shows the map instead of saving the form (but not the Enter that
+    // confirms an input method composition).
+    place.control.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      showLockers();
+    });
+    const finder = h('div', { class: 'locker-finder' },
+      place.el,
+      h('div', { class: 'action-row' },
+        h('button', { type: 'button', class: 'btn', onclick: showLockers }, 'Show lockers'),
+        finderNote),
+      mapSlot);
 
     async function submit(event) {
       event.preventDefault();
       const draft = {
         answer: 'yes',
-        facts: [1, 2, 3].map((n) => fieldRefs[`fact${n}`].input.value),
+        facts: [fields.fact1, fields.fact2, fields.fact3].map((f) => f.control.value),
         locker: {
-          name: fieldRefs.lockerName.input.value,
-          address: fieldRefs.lockerAddress.input.value,
-          note: fieldRefs.lockerNote.input.value,
+          name: fields.lockerName.control.value,
+          address: fields.lockerAddress.control.value,
+          note: fields.lockerNote.control.value,
         },
       };
       const clean = cleanSignup(draft);
       fill(status, '');
       if (!clean.ok) {
-        showErrors(clean.errors);
+        markErrors(fields, clean.errors);
         setNote(status, 'Fix the marked fields to save.', 'error');
         return;
       }
-      showErrors({});
-      let next;
-      try {
-        next = await busy(save, () => api.put('/api/me/answer', clean.value), 'Saving...');
-      } catch (err) {
-        if (err.handled) return;
-        if (err.code === 'invalid' && err.data && err.data.errors) {
-          const unmatched = showErrors(err.data.errors);
-          setNote(status, unmatched || 'Fix the marked fields to save.', 'error');
-        } else {
-          setNote(status, messageFor(err), 'error');
-        }
-        return;
-      }
-      if (next) setMe(next);
+      markErrors(fields, {});
+      const res = await run(save, () => api.put('/api/me/answer', clean.value), {
+        label: 'Saving...',
+        note: status,
+        onError: (err) => setNote(status, formErrorText(fields, err), 'error'),
+      });
+      if (res && !res.error) setMe(res.value);
     }
 
     const cancelTo = homeScreen();
@@ -284,21 +283,27 @@ export function renderMe({ go, refreshHeader }) {
         h('h2', { class: 'section-title' }, 'Point of delivery'),
         h('div', { class: 'locker-grid' },
           h('div', { class: 'fieldset' }, lockerFields),
-          h('aside', { class: 'reminder' },
-            'Your Secret Substation, picked at random from the group, and the admins will see this locker. Packets are rated $25 max.')),
+          h('div', { class: 'locker-side' },
+            h('aside', { class: 'reminder' },
+              'Your Secret Substation, picked at random from the group, and the admins will see this locker. Packets are rated $25 max.'),
+            finder)),
         h('div', { class: 'action-row' },
           save,
           h('button', { type: 'button', class: 'btn', onclick: () => { screen = cancelTo; draw(); } }, 'Cancel'),
           status)));
-    queueMicrotask(() => fieldRefs.fact1.input.focus());
+    queueMicrotask(() => fields.fact1.control.focus());
   }
 
+  // Outside the loop, an admin who covers Nodes finds them under the sign-up screens (not under
+  // the Yes form, which has its own Save; Claude's call).
   function draw() {
-    root.classList.toggle('me-wide', screen === 'switchboard');
+    const covers = screen !== 'switchboard' && screen !== 'form' ? coveringSection() : null;
+    root.classList.toggle('me-wide', screen === 'switchboard' || Boolean(covers));
     ({
       prompt: drawPrompt, confirmNo: drawConfirmNo, form: drawForm, summary: drawSummary, declined: drawDeclined,
-      switchboard: drawSwitchboard, closed: drawClosed,
+      switchboard: drawSwitchboard,
     })[screen]();
+    if (covers) body.append(covers);
   }
 
   async function load() {

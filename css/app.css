@@ -164,6 +164,20 @@ a { color: inherit; }
 }
 
 .top-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+/* With the label showing the nav may shrink and wrap, so the label gives way first. */
+.top-band:has(#signed-in:not([hidden])) .top-actions { flex-wrap: wrap; justify-content: flex-end; flex: 0 1 auto; min-width: 0; row-gap: 2px; }
+.top-actions .btn { flex: none; }
+/* "Signed in as: <name>": muted band text, one line; it gives way first when the header is tight. */
+.signed-in {
+  min-width: 21ch;           /* never squeezed below "Signed in as: " and a few letters: it wraps under the buttons instead */
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.9rem;
+  color: color-mix(in srgb, var(--band-text) 75%, transparent);
+}
+.signed-in strong { font-weight: 600; color: var(--band-text); }
 
 /* String lights: one span of sagging conductor per tile, repeated like spans between poles.
    The tile is fixed Christmas colors; only the conductor changes with the theme. */
@@ -210,9 +224,9 @@ main {
   padding: 34px 16px 40px;
 }
 main:focus { outline: none; }
-/* The admin page and About are wider than the other screens (changed at the v1.1 hands-on
-   check, 2026-12-02); main keeps its side padding, so phones keep their gutters. */
-main:has(> .admin), main:has(> .about) { max-width: none; }
+/* The admin page, About and your switchboard are wider than the other screens (changed at the
+   v1.1 and v1.2 hands-on checks); main keeps its side padding, so phones keep their gutters. */
+main:has(> .admin), main:has(> .about), main:has(> .me) { max-width: none; }
 
 .noscript { padding: 24px 16px; text-align: center; }
 
@@ -500,6 +514,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 }
 .board-legend:empty { display: none; }
 .legend-item { display: inline-flex; align-items: center; gap: 8px; }
+.legend-note { margin-left: auto; text-align: right; }   /* admins only: at the legend line's right end */
 
 /* Narrow screens: one vertical busbar down the left, a feeder to each Node. */
 @media (max-width: 520px) {
@@ -523,6 +538,27 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
   .brand { gap: 8px; }
   .brand-icon { width: 28px; height: 28px; }
   .top-actions .btn { padding: 0 9px; font-size: 0.94rem; }
+  .signed-in { font-size: 0.8rem; }
+}
+
+/* Admin has four buttons, so the same applies up to a wider screen. */
+@media (max-width: 620px) {
+  .top-band:has(#admin-button:not([hidden])):has(#signed-in:not([hidden])) .top-actions { gap: 2px 4px; }
+  .top-band:has(#admin-button:not([hidden])):has(#signed-in:not([hidden])) .top-actions .btn { padding: 0 7px; font-size: 0.88rem; }
+  .top-band:has(#admin-button:not([hidden])):has(#signed-in:not([hidden])) .signed-in { flex: 1 0 100%; min-width: 0; max-width: none; text-align: right; }
+}
+
+/* With the label showing, the name next to the icon only goes where the buttons need the room. */
+@media (max-width: 520px) {
+  .top-band:has(#signed-in:not([hidden])) .brand { flex: none; }
+  .top-band:has(#signed-in:not([hidden])) .brand-name { display: none; }
+}
+
+/* Phone widths with the label showing: buttons on one row, and the label takes its own short
+   second line under them. */
+@media (max-width: 520px) {
+  .top-band:has(#signed-in:not([hidden])) .top-actions { gap: 2px 4px; }
+  .top-band:has(#signed-in:not([hidden])) .signed-in { flex: 1 0 100%; min-width: 0; max-width: none; text-align: right; }
 }
 
 /* Very narrow and signed in (Home, About, "Your switchboard", maybe Admin): keep the icon, hide
@@ -539,7 +575,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 /* ---------- Sign-in and your switchboard ---------- */
 
 .signin { max-width: 480px; margin: 12px auto 0; }
-.me { max-width: 720px; margin: 12px auto 0; }
+.me { max-width: 1080px; margin: 12px auto 0; }   /* 50% wider than the 720 px it had (v1.2 hands-on) */
 .signin h1, .me h1 { font-size: 2.1rem; }
 .signin-form, .me-form { margin-top: 18px; }
 
@@ -560,7 +596,12 @@ input[aria-invalid="true"] { border-color: var(--red-text); }
 .fieldset { display: flex; flex-direction: column; gap: 14px; }
 .fieldset .field { margin-top: 0; }
 .section-title { font-size: 1.5rem; margin: 24px 0 10px; padding-top: 14px; border-top: 1px solid var(--line); }
-.locker-grid { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 14px 20px; align-items: start; }
+.locker-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; align-items: start; }
+.locker-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.locker-finder .action-row { margin-top: 8px; }
+.locker-search { color: var(--text); font-weight: 500; text-decoration: underline; }
+.locker-search:hover { color: var(--focus); }
+.locker-map { display: block; width: 100%; height: 300px; margin-top: 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); }
 .reminder {
   padding: 10px 12px;
   border: 1px solid var(--plate-edge);
@@ -590,12 +631,13 @@ input[aria-invalid="true"] { border-color: var(--red-text); }
 
 @media (max-width: 520px) {
   .locker-grid { grid-template-columns: 1fr; }
+  .locker-map { height: 260px; }
   .summary-row { grid-template-columns: 1fr; }
 }
 
 /* ---------- Your switchboard after the draw: the Santa half and the Node half ---------- */
 
-.me.me-wide { max-width: 980px; }
+.me.me-wide { max-width: 1422px; }   /* 50% wider than the 948 px it had (main's 980 less its 16 px sides) */
 .halves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; align-items: start; }
 .half {
   min-width: 0;
@@ -643,6 +685,11 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
 .pickup-confirm { margin-top: 12px; }
 .pickup-confirm .row-note { flex: 1 1 160px; min-width: 0; }
 
+/* An admin's "Nodes you cover": under the halves (or under the sign-up screen), one block per
+   Node, each like the revealed Santa half. */
+.covering { margin-top: 16px; }
+.cover-block { margin-top: 18px; padding-top: 4px; border-top: 2px solid var(--line); }
+
 .entries { margin-top: 22px; padding-top: 14px; border-top: 2px solid var(--line); }
 .entries-title { font-size: 1.3rem; }
 .entries .summary { margin-top: 10px; }
@@ -657,7 +704,7 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
 
 /* ---------- Admin ---------- */
 
-.admin { max-width: 1422px; margin: 12px auto 0; }   /* 1.5 times the 948 px it had (changed 2026-12-02) */
+.admin { max-width: 1800px; margin: 12px auto 0; }   /* 1.5 times the 948 px it had (v1.1), then 10% more (1564) and 15% more at the v1.2 hands-on check */
 .admin h1 { font-size: 2.1rem; }
 .note.ok { color: var(--green-text); font-weight: 500; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -711,11 +758,56 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
 .grid-table .cell-name { font-weight: 600; }
 .grid-table .cell-empty::after { content: "-"; color: var(--muted); }
 .grid-table tr.editing { background: color-mix(in srgb, var(--lamp-wait) 12%, transparent); }
-.answers { min-width: 980px; }
-.answers-drawn { min-width: 1330px; }   /* three more columns after the draw: Secret Substation, Status and Pickup code */
-.answers td { min-width: 90px; }
-.answers .cell-name { min-width: 130px; }
+.answers { min-width: 1500px; }   /* every column always shows; fits the panel at 1920 px wide with no sideways scrollbar */
+.answers td { vertical-align: middle; }   /* each row's text centered on its height */
+.answers th { white-space: normal; }   /* long headers ("Nameplate data 1") may wrap */
+.answers .cell-actions .row-actions .btn { white-space: nowrap; }   /* Take out with Take over or Hand back: the buttons wrap */
+/* Column widths on a computer (v1.2 hands-on check). Node and Secret Substation are the same
+   width (both hold names); Answer ("Pending") and Updated (MM/DD/YY) are narrow. The three
+   Nameplate data columns have no width, so they take the rest of the table, the most room, shared
+   by how long the answers are. A cell whose words cannot wrap (a status) still widens its column. */
+@media (min-width: 721px) {
+  .answers td[data-label="Node"], .answers td[data-label="Secret Substation"] { width: 140px; }
+  .answers td[data-label="Answer"] { width: 100px; }
+  .answers td[data-label="Status"] { width: 150px; }
+  .answers td[data-label="Pickup code"] { width: 95px; }
+  .answers td[data-label="Point of delivery"], .answers td[data-label="Note"] { width: 100px; }
+  .answers td[data-label="Address"] { width: 115px; }
+  .answers td[data-label="Updated"] { width: 85px; }
+  .answers td[data-label="Actions"] { width: 126px; }
+}
+/* The acting Santa's name, and under it the "Covering" badge at the left, never broken inside its word. */
+.santa-stack { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.santa-stack .badge { margin-left: 0; white-space: nowrap; }
 .roster .cell-actions { min-width: 260px; }
+
+/* Control Center: "Show" with its select and the gray "N of M shown" note beside it, and the
+   Status header as a button that sorts by status (an up-down arrow, a single up arrow while on).
+   The note starts from no width and fills what is left, so it stays beside the select on a
+   phone (its words wrap) instead of dropping to its own line. The "Sort by status" toggle sits
+   right after the select at every width; on phones the header is hidden, so its button goes
+   and the toggle moves after the notes (to the next line). */
+.cc-tools { margin-bottom: 10px; }
+.cc-tools label { margin: 0; }
+.cc-tools select { width: auto; min-width: 0; }
+.cc-tools .note { flex: 1 1 0; min-width: 4.5em; }
+.cc-tools .note:empty { min-width: 0; }
+.cc-sort-toggle[aria-pressed="true"] { background: var(--btn-current); border-color: var(--btn-current); color: var(--btn-current-text); }   /* on, as the header's current button */
+.sort-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.sort-btn:focus-visible { outline-color: var(--band-text); }   /* on the band color, as the header's buttons */
+.sort-btn::after { content: " \2195"; opacity: 0.6; }
+th[aria-sort="ascending"] .sort-btn { text-decoration: none; }
+th[aria-sort="ascending"] .sort-btn::after { content: " \25B2"; opacity: 1; }
 
 .row-actions, .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .row-actions .row-note, .confirm .row-note { flex: 1 1 100%; line-height: 1.3; }
@@ -771,7 +863,11 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
 /* Narrow screens: every table row becomes a card, each cell labelled by its column. */
 @media (max-width: 720px) {
   .roster-wrap, .answers-wrap { overflow: visible; border: 0; background: none; }
-  .answers, .answers-drawn { min-width: 0; }
+  .answers { min-width: 0; }
+  .grid-table thead .sort-btn { display: none; }   /* the header is clipped here: no invisible focus stop */
+  .cc-sort-toggle { order: 1; }   /* after the notes, so the count note stays beside the select */
+  .cc-tools .note:empty { order: 2; }   /* an empty note never pushes the toggle along its line */
+  .cc-tools select { flex: 0 1 9.5em; }   /* narrower than its longest option, so the note fits beside it */
   .grid-table, .grid-table tbody, .grid-table tr, .grid-table td { display: block; width: 100%; }
   .grid-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .grid-table tbody tr { margin-bottom: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 4px 12px; }
@@ -780,7 +876,6 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
   .grid-table td::before { content: attr(data-label); color: var(--muted); font-weight: 600; font-size: 0.88rem; }
   .grid-table .cell-empty { display: none; }
   .roster .cell-actions { min-width: 0; }
-  .answers td { min-width: 0; }
 }
 
 /* ---------- About: a panel screen with the band as its header ---------- */

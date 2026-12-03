@@ -1,8 +1,9 @@
 // Sign-in and first-time key setup. A name nobody has set up yet asks for a new switching
 // key (twice); a name already set up asks for its key.
-import { h, fill, screenBusy, setNote } from '../dom.js';
+import { h, fill, setNote } from '../dom.js';
 import { api } from '../api.js';
 import { messageFor } from '../messages.js';
+import { makeRunner } from '../runner.js';
 import { isValidKey, LIMITS } from '../limits.js';
 import * as store from '../store.js';
 import { lamp } from './lamp.js';
@@ -34,7 +35,7 @@ const keyField = (id, label, setting) => h('div', { class: 'field' },
 export function renderSignin({ note, go }) {
   let people = [];
   let loaded = false;
-  const busy = screenBusy();
+  const run = makeRunner();
 
   const bandText = h('span', { class: 'readout' }, lamp('wait'), 'Reading the roster...');
   const band = h('div', { class: 'band', 'aria-live': 'polite' }, bandText);
@@ -84,17 +85,15 @@ export function renderSignin({ note, go }) {
   async function loadRoster() {
     const keep = select.value;
     retry.hidden = true;
-    try {
-      const data = await api.get('/api/roster');
-      people = Array.isArray(data && data.people) ? data.people : [];
-      loaded = true;
-    } catch (err) {
-      if (err.handled) return;
+    const res = await run(null, () => api.get('/api/roster'), { onError: (err) => {
       fill(bandText, lamp('red'), 'Could not read the roster');
       show(messageFor(err), 'error');
       retry.hidden = false;
-      return;
-    }
+    } });
+    if (!res || res.error) return;
+    const data = res.value;
+    people = Array.isArray(data && data.people) ? data.people : [];
+    loaded = true;
     if (!people.length) {
       fill(bandText, lamp('wait'), 'No names on the roster yet');
       show('An admin has to load the roster before anyone can sign in.', 'caution');
@@ -128,21 +127,18 @@ export function renderSignin({ note, go }) {
       second.focus();
       return;
     }
-    show('');
     const claiming = !person.claimed;
-    let result;
-    try {
-      result = await busy(button, () => api.post(claiming ? '/api/claim' : '/api/signin', { personId: person.id, key }),
-        claiming ? 'Setting up...' : 'Signing in...');
-    } catch (err) {
-      if (err.handled) return;
-      await problem(err);
-      return;
-    }
-    if (!result) return; // a request from this screen was already running
+    const res = await run(button, () => api.post(claiming ? '/api/claim' : '/api/signin', { personId: person.id, key }), {
+      label: claiming ? 'Setting up...' : 'Signing in...',
+      note: status,
+      onError: problem,
+    });
+    if (!res || res.error) return; // skipped (a request from this screen was running), or shown by problem()
+    const result = res.value;
     store.set('token', result.token);
     store.set('personId', result.me.id);
     store.setAdmin(result.me.isAdmin);
+    store.set('name', result.me.name);
     go('#/me');
   }
 
