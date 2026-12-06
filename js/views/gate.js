@@ -42,7 +42,7 @@ export function renderGate({ note, onConnected }) {
         input.select();
       },
     });
-    if (!res || res.error) return; // skipped (a request from this screen was running), or shown beside Connect
+    if (!res.ok) return; // skipped (a request from this screen was running), or shown beside Connect
     store.set('gridCode', code.value);
     onConnected();
   }

@@ -90,7 +90,7 @@ export function renderSignin({ note, go }) {
       show(messageFor(err), 'error');
       retry.hidden = false;
     } });
-    if (!res || res.error) return;
+    if (!res.ok) return;
     const data = res.value;
     people = Array.isArray(data && data.people) ? data.people : [];
     loaded = true;
@@ -133,12 +133,9 @@ export function renderSignin({ note, go }) {
       note: status,
       onError: problem,
     });
-    if (!res || res.error) return; // skipped (a request from this screen was running), or shown by problem()
+    if (!res.ok) return; // skipped (a request from this screen was running), or shown by problem()
     const result = res.value;
-    store.set('token', result.token);
-    store.set('personId', result.me.id);
-    store.setAdmin(result.me.isAdmin);
-    store.set('name', result.me.name);
+    store.saveSession(result);
     go('#/me');
   }
 

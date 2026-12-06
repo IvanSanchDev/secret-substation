@@ -32,6 +32,14 @@ export function formatNumericDate(iso) {
   return date ? date.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: '2-digit' }) : null;
 }
 
+// "2026-12-04T15:45:00.000Z" -> "12/04/26 3:45 PM" (a chat message's time, local).
+export function formatChatTime(iso) {
+  const date = dateOf(iso);
+  if (!date) return null;
+  const day = date.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: '2-digit' });
+  return `${day} ${timeOf(date)}`;
+}
+
 // "2026-12-02T15:45:00.000Z" -> "Dec 2, 2026", or "Dec 2, 2026, 3:45 PM" withTime.
 export function formatWhen(iso, withTime) {
   const date = dateOf(iso);

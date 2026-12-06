@@ -165,7 +165,7 @@ a { color: inherit; }
 
 .top-actions { display: flex; align-items: center; gap: 6px; flex: none; }
 /* With the label showing the nav may shrink and wrap, so the label gives way first. */
-.top-band:has(#signed-in:not([hidden])) .top-actions { flex-wrap: wrap; justify-content: flex-end; flex: 0 1 auto; min-width: 0; row-gap: 2px; }
+.top-band.hdr-label .top-actions { flex-wrap: wrap; justify-content: flex-end; flex: 0 1 auto; min-width: 0; row-gap: 2px; }
 .top-actions .btn { flex: none; }
 /* "Signed in as: <name>": muted band text, one line; it gives way first when the header is tight. */
 .signed-in {
@@ -541,35 +541,50 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
   .signed-in { font-size: 0.8rem; }
 }
 
-/* Admin has four buttons, so the same applies up to a wider screen. */
-@media (max-width: 620px) {
-  .top-band:has(#admin-button:not([hidden])):has(#signed-in:not([hidden])) .top-actions { gap: 2px 4px; }
-  .top-band:has(#admin-button:not([hidden])):has(#signed-in:not([hidden])) .top-actions .btn { padding: 0 7px; font-size: 0.88rem; }
-  .top-band:has(#admin-button:not([hidden])):has(#signed-in:not([hidden])) .signed-in { flex: 1 0 100%; min-width: 0; max-width: none; text-align: right; }
+/* Signed in has four buttons (Home, About, Chat, Your switchboard) and an admin five (Admin too),
+   so the same applies up to a wider screen. */
+@media (max-width: 660px) {
+  .top-band.hdr-member.hdr-label .top-actions { gap: 2px 4px; }
+  .top-band.hdr-member.hdr-label .top-actions .btn { padding: 0 7px; font-size: 0.88rem; }
+  .top-band.hdr-member.hdr-label .signed-in { flex: 1 0 100%; min-width: 0; max-width: none; text-align: right; }
 }
 
 /* With the label showing, the name next to the icon only goes where the buttons need the room. */
 @media (max-width: 520px) {
-  .top-band:has(#signed-in:not([hidden])) .brand { flex: none; }
-  .top-band:has(#signed-in:not([hidden])) .brand-name { display: none; }
+  .top-band.hdr-label .brand { flex: none; }
+  .top-band.hdr-label .brand-name { display: none; }
 }
 
 /* Phone widths with the label showing: buttons on one row, and the label takes its own short
    second line under them. */
 @media (max-width: 520px) {
-  .top-band:has(#signed-in:not([hidden])) .top-actions { gap: 2px 4px; }
-  .top-band:has(#signed-in:not([hidden])) .signed-in { flex: 1 0 100%; min-width: 0; max-width: none; text-align: right; }
+  .top-band.hdr-label .top-actions { gap: 2px 4px; }
+  .top-band.hdr-label .signed-in { flex: 1 0 100%; min-width: 0; max-width: none; text-align: right; }
 }
 
-/* Very narrow and signed in (Home, About, "Your switchboard", maybe Admin): keep the icon, hide
-   the name so the buttons fit. With Admin showing too, the buttons tighten a little more. */
+/* Very narrow and signed in (Home, About, Chat, "Your switchboard", maybe Admin): keep the icon,
+   hide the name so the buttons fit. With Admin showing too, the buttons tighten a little more. */
 @media (max-width: 400px) {
-  .top-band:has(#account-button[href="#/me"]:not([hidden])) .brand,
-  .top-band:has(#admin-button:not([hidden])) .brand { flex: none; }
-  .top-band:has(#account-button[href="#/me"]:not([hidden])) .brand-name,
-  .top-band:has(#admin-button:not([hidden])) .brand-name { display: none; }
-  .top-band:has(#admin-button:not([hidden])) .top-actions { gap: 4px; }
-  .top-band:has(#admin-button:not([hidden])) .top-actions .btn { padding: 0 7px; font-size: 0.88rem; }
+  .top-band.hdr-member .brand { flex: none; }
+  .top-band.hdr-member .brand-name { display: none; }
+  .top-band.hdr-member .top-actions { gap: 4px; }
+  .top-band.hdr-member .top-actions .btn { padding: 0 7px; font-size: 0.88rem; }
+}
+
+/* An admin's five buttons (Home, About, Admin, Chat, Your switchboard) on one row, with the name
+   label under them: the buttons tighten first, then the icon goes (Home is a button too), then
+   the text shrinks a little more. */
+@media (max-width: 520px) {
+  .top-band.hdr-member.hdr-admin .top-actions { gap: 3px; }
+  .top-band.hdr-member.hdr-admin .top-actions .btn { padding: 0 5px; font-size: 0.82rem; }
+}
+@media (max-width: 440px) {
+  .top-band.hdr-member.hdr-admin { padding-left: 8px; padding-right: 8px; }
+  .top-band.hdr-member.hdr-admin .brand { display: none; }
+}
+@media (max-width: 390px) {
+  .top-band.hdr-member.hdr-admin .top-actions { gap: 2px; }
+  .top-band.hdr-member.hdr-admin .top-actions .btn { padding: 0 4px; font-size: 0.78rem; }
 }
 
 /* ---------- Sign-in and your switchboard ---------- */
@@ -583,6 +598,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 .field:first-child { margin-top: 0; }
 .field-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; margin-bottom: 4px; }
 .field-head label { margin-bottom: 0; }
+.field-hint { margin-right: auto; font-size: 0.92rem; line-height: 1.3; color: var(--muted); }
 .field-note { display: inline-flex; flex-wrap: wrap; gap: 0 10px; font-size: 0.92rem; line-height: 1.3; color: var(--muted); }
 .error-note { color: var(--red-text); font-weight: 500; }
 .count-note { font-variant-numeric: tabular-nums; }
@@ -702,9 +718,62 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
   .half .summary-row { grid-template-columns: 1fr; }
 }
 
+/* ---------- Chat ---------- */
+
+.chat .heading-row .note { line-height: 1.3; }
+.chat-convs { display: grid; gap: 16px; margin-top: 16px; }
+.chat-content > .lede { margin-top: 14px; }
+.chat-conv .half-title { overflow-wrap: anywhere; }
+.chat-scroll {
+  margin-top: 10px;
+  max-height: 360px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+}
+.chat-log { list-style: none; margin: 0; padding: 0; }
+.chat-empty { padding: 10px 12px; }
+.chat-msg { padding: 8px 12px 9px; border-top: 1px solid var(--line); }
+.chat-msg:first-child { border-top: 0; }
+.chat-msg.mine { background: color-mix(in srgb, var(--focus) 10%, var(--field)); }
+.chat-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.chat-label { font-weight: 600; overflow-wrap: anywhere; }
+.chat-time { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.chat-text { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-msg.removed .chat-text { color: var(--muted); font-style: italic; }
+.chat-form { margin-top: 12px; }
+.chat-form textarea { min-height: 84px; resize: vertical; }
+.chat-form .action-row { margin-top: 8px; }
+.all-chats { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); }
+/* An admin on a wide screen: own chats on the left, All chats on the right, each about half. */
+@media (min-width: 1100px) {
+  main:has(.chat-layout.with-all) { max-width: 1800px; }
+  .chat-layout.with-all { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 28px; align-items: start; }
+  .chat-layout.with-all > .all-chats { margin-top: 16px; padding-top: 0; border-top: 0; }
+}
+.all-chats[hidden], .admin-chat-body[hidden] { display: none; }
+.all-chats-title { font-size: 1.6rem; }
+.admin-chats { display: grid; gap: 8px; margin-top: 12px; }
+.admin-chat { border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
+.admin-chat-toggle {
+  display: flex; align-items: center; gap: 4px 10px; width: 100%;
+  min-height: 44px; padding: 8px 12px; text-align: left; cursor: pointer;
+  font: inherit; font-weight: 600; color: var(--text); background: transparent; border: 0; border-radius: 8px;
+}
+.admin-chat-toggle::before { content: "+"; width: 1em; flex: none; font-weight: 700; color: var(--muted); }
+.admin-chat-toggle[aria-expanded="true"]::before { content: "-"; }
+.admin-chat-toggle:hover .admin-chat-name { text-decoration: underline; }
+.admin-chat-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.admin-chat-toggle .badge { flex: none; }
+.admin-chat-body { padding: 0 12px 12px; }
+.admin-chat-body .chat-scroll { margin-top: 0; }
+.chat-actions { margin-top: 6px; }
+
 /* ---------- Admin ---------- */
 
-.admin { max-width: 1800px; margin: 12px auto 0; }   /* 1.5 times the 948 px it had (v1.1), then 10% more (1564) and 15% more at the v1.2 hands-on check */
+:root { --admin-width: 1858px; }   /* the admin page width, one token. v1.3: 1800 + the 58 px the wider Address column needs. Measured at 1920 x 1080, 100% zoom, 16 Nodes with long addresses: page scrollWidth 1905 = clientWidth (Windows scrollbar included), no sideways scroll in .answers-wrap, Address 173 px. Fallback if a later change breaks that: 1800px, .answers min-width 1500px, Nameplate columns give up the 58 px. */
+.admin { max-width: var(--admin-width); margin: 12px auto 0; }   /* 1.5 times the 948 px it had (v1.1), then 10% more (1564) and 15% more at the v1.2 hands-on check */
 .admin h1 { font-size: 2.1rem; }
 .note.ok { color: var(--green-text); font-weight: 500; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -722,6 +791,11 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
 .add-form { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin-bottom: 12px; }
 .add-form input { flex: 1 1 200px; width: auto; max-width: 320px; }
 .add-form .note { flex: 1 1 200px; line-height: 1.3; }
+
+/* Paste addresses: the box under the add form, its Save and Close with the note beside them. */
+.paste-box { margin-bottom: 12px; }
+.paste-box textarea { display: block; width: 100%; min-height: 110px; resize: vertical; }
+.paste-box .action-row .note { overflow-wrap: anywhere; }
 
 .btn-small { min-height: 34px; padding: 0 11px; font-size: 0.9rem; }
 .btn-danger { background: var(--lamp-red); border-color: var(--lamp-red); color: #fff; }
@@ -758,7 +832,7 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
 .grid-table .cell-name { font-weight: 600; }
 .grid-table .cell-empty::after { content: "-"; color: var(--muted); }
 .grid-table tr.editing { background: color-mix(in srgb, var(--lamp-wait) 12%, transparent); }
-.answers { min-width: 1500px; }   /* every column always shows; fits the panel at 1920 px wide with no sideways scrollbar */
+.answers { min-width: 1558px; }   /* every column always shows; fits the panel at 1920 px wide with no sideways scrollbar */
 .answers td { vertical-align: middle; }   /* each row's text centered on its height */
 .answers th { white-space: normal; }   /* long headers ("Nameplate data 1") may wrap */
 .answers .cell-actions .row-actions .btn { white-space: nowrap; }   /* Take out with Take over or Hand back: the buttons wrap */
@@ -772,7 +846,7 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
   .answers td[data-label="Status"] { width: 150px; }
   .answers td[data-label="Pickup code"] { width: 95px; }
   .answers td[data-label="Point of delivery"], .answers td[data-label="Note"] { width: 100px; }
-  .answers td[data-label="Address"] { width: 115px; }
+  .answers td[data-label="Address"] { width: 173px; }   /* 115 x 1.5 (v1.3) */
   .answers td[data-label="Updated"] { width: 85px; }
   .answers td[data-label="Actions"] { width: 126px; }
 }
@@ -780,6 +854,9 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
 .santa-stack { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .santa-stack .badge { margin-left: 0; white-space: nowrap; }
 .roster .cell-actions { min-width: 260px; }
+.roster .cell-email { overflow-wrap: anywhere; min-width: 190px; }
+.email-text { overflow-wrap: anywhere; }
+.roster .email-form input { flex: 1 1 150px; }
 
 /* Control Center: "Show" with its select and the gray "N of M shown" note beside it, and the
    Status header as a button that sorts by status (an up-down arrow, a single up arrow while on).
@@ -876,6 +953,7 @@ th[aria-sort="ascending"] .sort-btn::after { content: " \25B2"; opacity: 1; }
   .grid-table td::before { content: attr(data-label); color: var(--muted); font-weight: 600; font-size: 0.88rem; }
   .grid-table .cell-empty { display: none; }
   .roster .cell-actions { min-width: 0; }
+  .roster .cell-email { min-width: 0; }
 }
 
 /* ---------- About: a panel screen with the band as its header ---------- */
@@ -981,3 +1059,12 @@ th[aria-sort="ascending"] .sort-btn::after { content: " \25B2"; opacity: 1; }
   .lamp-rainbow, .feeder .lamp-rainbow { animation: none; }   /* the rainbow stands still */
   .flake { top: var(--y, 50%); animation: none; transform: none; will-change: auto; }   /* still, scattered */
 }
+
+/* Control Center: Email reminders row (one item per list, notes beside the buttons) */
+.reminders { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin-bottom: 12px; }
+.reminders-title { flex: 0 0 auto; }
+.rem-item { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.rem-item .note { flex: 0 1 auto; min-width: 0; line-height: 1.3; }
+.rem-item .note:empty { display: none; }
+.rem-copy { flex: 1 1 200px; min-width: 0; max-width: 360px; }
+.rem-copy[hidden] { display: none; }

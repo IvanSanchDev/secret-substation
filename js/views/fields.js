@@ -1,22 +1,26 @@
 // Shared form pieces: a labelled text field with its counter and error note, marking a form's
 // field errors and the words for a failed save, and the one-step confirm row (a question, Yes
 // and Cancel, and a note).
-import { h, fill } from '../dom.js';
+import { h, fill, setNote } from '../dom.js';
 import { messageFor } from '../messages.js';
 
 // A labelled text field. Beside the label sits its note (id `${id}-note`): the counter, shown
 // from 80% of `max` and marked "over" past it, then the field's error. Typing clears the error.
 // Without `max` (a search box) there is no counter and no length cap.
 // `tag` is 'input' (a one-line text box) or 'textarea'; `attrs` adds attributes to the control.
-export function textField({ id, label, max, value = '', tag = 'input', attrs = {} }) {
+// `hint` is a short gray line of words beside the label (before the note). It has the id
+// `${id}-hint` and comes first in the control's aria-describedby (then the note), so a screen
+// reader reads it out too.
+export function textField({ id, label, max, value = '', tag = 'input', attrs = {}, hint = '' }) {
   const noteId = `${id}-note`;
+  const hintId = `${id}-hint`;
   const control = h(tag, {
     id,
     ...(tag === 'input' ? { type: 'text' } : {}),
     // a little slack so the counter can warn instead of silently cutting text
     maxlength: max === undefined ? undefined : max + 20,
     autocomplete: 'off',
-    'aria-describedby': noteId,
+    'aria-describedby': hint ? `${hintId} ${noteId}` : noteId,
     ...attrs,
   });
   control.value = value || '';
@@ -39,7 +43,7 @@ export function textField({ id, label, max, value = '', tag = 'input', attrs = {
     counter();
   });
   counter();
-  const el = h('div', { class: 'field' }, h('div', { class: 'field-head' }, h('label', { for: id }, label), side), control);
+  const el = h('div', { class: 'field' }, h('div', { class: 'field-head' }, h('label', { for: id }, label), hint && h('span', { id: hintId, class: 'field-hint' }, hint), side), control);
   return { el, control, setError, counter };
 }
 
@@ -75,4 +79,20 @@ export function confirmRow({ question, yes, cancel, note = null, className = '' 
     h('span', { class: 'confirm-text', role: 'alert' }, question),
     h('span', { class: 'confirm-buttons' }, yes, cancel),
     note);
+}
+
+// Copy `text` to the clipboard and say so in `note`. When the clipboard is not available, the
+// text is selected in `input` (a hidden one is shown first) and the note tells the person to press
+// Ctrl+C; `selected` is the note's words for it ("The code is selected"). Shared by the grid code
+// Copy and the email reminders, so the two behave alike.
+export async function copyText({ text, input, note, selected }) {
+  try {
+    await navigator.clipboard.writeText(text);
+    setNote(note, 'Copied', 'ok');
+  } catch {
+    input.hidden = false;
+    input.focus();
+    input.select();
+    setNote(note, `Copy is not available here. ${selected}, so press Ctrl+C.`, 'caution');
+  }
 }

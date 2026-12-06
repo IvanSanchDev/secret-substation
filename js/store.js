@@ -49,3 +49,11 @@ export function setAdmin(isAdmin) {
 export function isAdmin() {
   return get('isAdmin') === '1';
 }
+
+// Remembers who is signed in: the token when given, then the person's id, admin flag and name.
+export function saveSession({ token, me }) {
+  if (token !== undefined && token !== null) set('token', token);
+  set('personId', me.id);
+  setAdmin(me.isAdmin);
+  set('name', me.name);
+}

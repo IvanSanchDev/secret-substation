@@ -2,6 +2,30 @@
 
 What changed in each release of the site, newest first.
 
+## 1.3 (December 5, 2026)
+
+Chat
+- A new Chat page lets you talk with your Node and with your Secret Substation. Your Secret Substation stays anonymous: their messages read "Substation".
+- After a Santa reveals their Node, they can chat with them. Your Node sees your messages as "Substation", never your name.
+- The Chat button in the header shows how many messages you have not read, and it refreshes on every page while you are signed in.
+- Enter sends a message; Shift+Enter adds a new line.
+- If your Node or your Secret Substation changes, the chat stays with the Node.
+
+Email address
+- The Yes form now asks for your email address, with your nameplate data, so the admins can send you reminders. Only you and the admins see it.
+- Admins can add or change addresses on the Roster: one by one with Edit email, or many at once with Paste addresses (two columns copied from Excel work).
+- If you answered No, you no longer have a place to change your own address; an admin can change it on the Roster.
+
+Admins
+- In Chat, admins also see All chats: every pair with real names, side by side with their own chats on a wide screen. Admins can post as "Admin (name)" and remove a message, which then reads "Removed by an admin." for everyone.
+- The Control Center has Email reminders: Still Generating, Unread chat and, before the draw, Not answered yet. Each opens a ready email in Outlook with the people in Bcc, and Copy addresses copies them.
+- The Control Center's Address column is half again as wide.
+- Undo draw says how many chat messages it would delete.
+
+Behind the scenes
+- A lot of tidying up with no visible change: one way to send requests, the header and the Control Center, and safer tools for publishing the site, archiving releases and running the tests offline.
+- Lists of names now sort the same way everywhere, ignoring accents.
+
 ## 1.2 (December 3, 2026)
 
 Finding your Amazon locker

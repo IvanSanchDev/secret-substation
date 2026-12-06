@@ -35,14 +35,14 @@ export function renderMe({ go, refreshHeader }) {
   const energized = () => Boolean(me) && me.phase === 'drawn';
 
   async function signOut(button) {
-    const done = await run(button, async () => {
+    const res = await run(button, async () => {
       try {
         await api.post('/api/signout');
       } catch {
         // The token may already be gone; leaving this device is what matters.
       }
     }, { label: 'Signing out...' });
-    if (!done) return; // a request from this screen was already running
+    if (res.skipped) return; // a request from this screen was already running
     store.clearSession();
     go('#/signin');
   }
@@ -61,9 +61,8 @@ export function renderMe({ go, refreshHeader }) {
   function setMe(next, note = '') {
     me = next;
     coverNote = note;
-    store.setAdmin(me.isAdmin);
-    store.set('name', me.name);
-    refreshHeader();
+    store.saveSession({ me });
+    refreshHeader({ unread: me.chatUnread });
     drawBand();
     screen = homeScreen();
     draw();
@@ -121,7 +120,7 @@ export function renderMe({ go, refreshHeader }) {
     const sure = h('button', { type: 'button', class: 'btn btn-primary' }, 'Yes, lock me out');
     sure.addEventListener('click', async () => {
       const res = await run(sure, () => api.put('/api/me/answer', { answer: 'no' }), { label: 'Saving...', note: status });
-      if (res && !res.error) setMe(res.value);
+      if (res.ok) setMe(res.value);
     });
     fill(body,
       heading('Are you sure?'),
@@ -188,17 +187,22 @@ export function renderMe({ go, refreshHeader }) {
     const existingFacts = me.answer === 'yes' ? me.facts : [];
     const existingLocker = me.answer === 'yes' ? me.locker : {};
 
+    // The address sits with the nameplate data (it is the person's own, shown only to them and admins).
     // Ids f-<key>; the keys are the Worker's error keys, in the order the form shows them.
     const field = (key, label, max, value) => textField({ id: `f-${key}`, label, max, value });
     const fields = {
       fact1: field('fact1', FACT_LABELS[0], LIMITS.factMax, existingFacts[0]),
       fact2: field('fact2', FACT_LABELS[1], LIMITS.factMax, existingFacts[1]),
       fact3: field('fact3', FACT_LABELS[2], LIMITS.factMax, existingFacts[2]),
+      email: textField({
+        id: 'f-email', label: 'Email (for reminders)', hint: 'Only you and the admins see it.', max: LIMITS.emailMax, value: me.email,
+        attrs: { inputmode: 'email', autocomplete: 'email', autocapitalize: 'off', spellcheck: 'false', placeholder: 'name@example.com' },
+      }),
       lockerName: field('lockerName', 'Amazon locker name', LIMITS.lockerNameMax, existingLocker.name),
       lockerAddress: field('lockerAddress', 'Locker address', LIMITS.lockerAddressMax, existingLocker.address),
       lockerNote: field('lockerNote', 'Note for your Secret Substation (optional)', LIMITS.lockerNoteMax, existingLocker.note),
     };
-    const facts = [fields.fact1.el, fields.fact2.el, fields.fact3.el];
+    const nameplateFields = [fields.fact1.el, fields.fact2.el, fields.fact3.el, fields.email.el];
     const lockerFields = [fields.lockerName.el, fields.lockerAddress.el, fields.lockerNote.el];
 
     // The locker finder: a map of Amazon Lockers near a city or ZIP, and a link to the full
@@ -251,13 +255,14 @@ export function renderMe({ go, refreshHeader }) {
       const draft = {
         answer: 'yes',
         facts: [fields.fact1, fields.fact2, fields.fact3].map((f) => f.control.value),
+        email: fields.email.control.value,
         locker: {
           name: fields.lockerName.control.value,
           address: fields.lockerAddress.control.value,
           note: fields.lockerNote.control.value,
         },
       };
-      const clean = cleanSignup(draft);
+      const clean = cleanSignup(draft, { email: true });
       fill(status, '');
       if (!clean.ok) {
         markErrors(fields, clean.errors);
@@ -270,7 +275,7 @@ export function renderMe({ go, refreshHeader }) {
         note: status,
         onError: (err) => setNote(status, formErrorText(fields, err), 'error'),
       });
-      if (res && !res.error) setMe(res.value);
+      if (res.ok) setMe(res.value);
     }
 
     const cancelTo = homeScreen();
@@ -279,7 +284,7 @@ export function renderMe({ go, refreshHeader }) {
       h('p', { class: 'lede' }, 'Three short things your Secret Substation can use to pick your energy packet, rated $25 max.',
         inDraw(me) && ' Your Secret Substation sees any change, marked with its date.'),
       h('form', { class: 'me-form', onsubmit: submit, novalidate: true },
-        h('div', { class: 'fieldset' }, facts),
+        h('div', { class: 'fieldset' }, nameplateFields),
         h('h2', { class: 'section-title' }, 'Point of delivery'),
         h('div', { class: 'locker-grid' },
           h('div', { class: 'fieldset' }, lockerFields),

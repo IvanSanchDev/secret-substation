@@ -69,3 +69,16 @@ export function setNote(el, text, tone, extraClass) {
   el.className = ['note', extraClass, tone].filter(Boolean).join(' ');
   fill(el, text || '');
 }
+
+// Focuses the first element found under `root` for the selectors, tried in order, and returns it.
+// With no match it returns null and focuses nothing.
+export function focusFirst(root, ...selectors) {
+  for (const selector of selectors) {
+    const el = root && root.querySelector(selector);
+    if (el) {
+      el.focus();
+      return el;
+    }
+  }
+  return null;
+}

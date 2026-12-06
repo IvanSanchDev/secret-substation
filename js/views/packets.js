@@ -4,7 +4,7 @@
 // another part is kept) and hands the fresh view to onChange, so the screen around it stays
 // current. Requests go through the switchboard's runner (runner.js): one busy guard for the
 // screen, and it reloads on a stale 409.
-import { h, fill, setNote } from '../dom.js';
+import { h, fill, setNote, focusFirst } from '../dom.js';
 import { api } from '../api.js';
 import { MESSAGES } from '../messages.js';
 import { makeRunner } from '../runner.js';
@@ -80,13 +80,13 @@ function packetEditor({ packet, extra = {}, take, run, suffix = '' }) {
     }
     // A stale 409 (received: the Node confirmed since this screen loaded) reloads the switchboard.
     const res = await run(button, () => api.put('/api/me/sending', { status: key, ...extra }), { label: 'Saving...', note: statusNote });
-    if (!res) return; // skipped: another request from this screen is running, and busy left this button alone
+    if (res.skipped) return; // skipped: another request from this screen is running, and busy left this button alone
     if (res.stale) return; // the switchboard is reloading
-    if (!res.error && !take(res.value)) return;
+    if (res.ok && !take(res.value)) return;
     paintStatus(); // busy put back the button's text only, so the lamps are drawn again either way
-    if (!res.error) {
+    if (res.ok) {
       setNote(statusNote, 'Saved.', 'ok');
-      row.querySelector('[aria-pressed="true"]')?.focus();
+      focusFirst(row, '[aria-pressed="true"]');
     }
   }
   paintStatus();
@@ -116,11 +116,11 @@ function packetEditor({ packet, extra = {}, take, run, suffix = '' }) {
       note,
       onError: (err) => setNote(note, formErrorText(fields, err), 'error'),
     });
-    if (!res) {
+    if (res.skipped) {
       setNote(note, SAVE_HINT); // skipped: another request from this screen was running
       return;
     }
-    if (res.error || !take(res.value)) return;
+    if (!res.ok || !take(res.value)) return;
     paintStatus(); // the Node may have confirmed meanwhile
     code.control.value = packet().pickupCode;
     notes.control.value = packet().notes;
@@ -163,9 +163,9 @@ export function renderSending(me, { onChange = () => {}, run = makeRunner() } = 
     const reveal = h('button', { type: 'button', class: 'btn btn-primary' }, 'Reveal your Node');
     reveal.addEventListener('click', async () => {
       const res = await run(reveal, () => api.post('/api/me/reveal'), { label: 'Revealing...', note });
-      if (!res || res.error || !take(res.value)) return;
+      if (!res.ok || !take(res.value)) return;
       draw();
-      root.querySelector('.node-name')?.focus();
+      focusFirst(root, '.node-name');
     });
     const changed = formatShortDate(sending.changedAt);
     return [
@@ -247,7 +247,7 @@ export function renderReceiving(me, { onChange = () => {}, run = makeRunner() } 
         confirming = true;
         setNote(statusNote, '');
         draw();
-        content.querySelector('.confirm .btn:not(.btn-primary)')?.focus();
+        focusFirst(content, '.confirm .btn:not(.btn-primary)');
       } }, 'I received it');
       return h('div', { class: 'action-row' }, button);
     }
@@ -256,11 +256,11 @@ export function renderReceiving(me, { onChange = () => {}, run = makeRunner() } 
     const cancel = h('button', { type: 'button', class: 'btn', onclick: () => {
       confirming = false;
       draw();
-      content.querySelector('.pickup-row .btn')?.focus();
+      focusFirst(content, '.pickup-row .btn');
     } }, 'Cancel');
     yes.addEventListener('click', async () => {
       const res = await run(yes, () => api.post('/api/me/picked-up'), { label: 'Saving...', note });
-      if (!res || res.error) return;
+      if (!res.ok) return;
       onChange(res.value);
       if (!res.value || !res.value.receiving) return;
       receiving = res.value.receiving;

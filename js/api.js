@@ -25,7 +25,10 @@ const base = () => String((globalThis.SS_CONFIG && globalThis.SS_CONFIG.api) || 
 // Header values must be plain ASCII or fetch throws before sending anything.
 const headerSafe = (s) => /^[\x20-\x7E]*$/.test(s);
 
-function handle(err, { sentStoredCode, sentToken }) {
+// opts.quiet (the background unread poll) skips the handlers: a refusal is returned as it is,
+// the stored session and grid code are left alone, and the visitor is not sent anywhere.
+function handle(err, { sentStoredCode, sentToken, quiet }) {
+  if (quiet) return err;
   if (err.code === 'bad_grid_code' && sentStoredCode) {
     store.remove('gridCode');
     err.handled = true;
@@ -39,12 +42,12 @@ function handle(err, { sentStoredCode, sentToken }) {
 }
 
 // opts.gridCode tries a code that is not stored yet (the gate); a refusal then is not
-// treated as "the code changed".
+// treated as "the code changed". opts.quiet leaves the session and the screen alone on a refusal.
 async function request(method, path, body, opts = {}) {
   const override = opts.gridCode !== undefined;
   const gridCode = override ? opts.gridCode : store.get('gridCode');
   const token = store.get('token');
-  const sent = { sentStoredCode: !override && Boolean(gridCode), sentToken: Boolean(token) };
+  const sent = { sentStoredCode: !override && Boolean(gridCode), sentToken: Boolean(token), quiet: Boolean(opts.quiet) };
   // No Worker address: fail closed, so the grid code is never sent to the page's own host.
   if (!base()) throw new ApiError(0, 'offline');
   const headers = { Accept: 'application/json' };
@@ -54,6 +57,7 @@ async function request(method, path, body, opts = {}) {
   }
   if (token) headers.Authorization = `Bearer ${token}`;
   const init = { method, headers, cache: 'no-store' };
+  if (opts.signal) init.signal = opts.signal;
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);

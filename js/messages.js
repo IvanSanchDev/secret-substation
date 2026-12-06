@@ -79,6 +79,9 @@ export const MESSAGES = {
   received: 'Your Node has already confirmed they received it.',
   taken_over: 'An admin has taken over as Santa for your Node. You have nothing to send this season.',
   not_covering: 'You no longer cover that Node.',
+
+  // Chat
+  not_in_chat: 'This chat is no longer yours. The page now shows your chats as they are.',
 };
 
 // The words to show for an error. An `invalid` error with field messages gives its first one;
@@ -96,17 +99,9 @@ export function messageFor(err, fallback) {
   return fallback || GENERIC;
 }
 
-// Codes that, at 409, mean the screen is out of date (the draw was done or undone, a Santa
-// revealed, the Node confirmed, the roster, the loop or the season changed while the page was
-// open; not_revealed: the Santa's packet was re-pointed to a new Node; the Take over and Hand
-// back codes: an admin took over or handed back a Node meanwhile). The screen reloads instead of
-// keeping a stale view with an error under it.
-export const STALE_CODES = Object.freeze([
-  'not_drawn', 'already_drawn', 'opened', 'received', 'in_draw', 'demo_exists', 'too_few', 'last_admin', 'closed',
-  'not_yes', 'in_loop', 'not_in_loop', 'not_revealed',
-  'taken_over', 'covered', 'not_covered', 'not_covering', 'own_node', 'already_yours',
-]);
-
+// A 409 means the screen is out of date (the draw, a reveal, the loop or a Take over changed
+// while the page was open) when the Worker flags it with `stale: true` (worker/src/http.js
+// STALE_CODES). The screen reloads instead of keeping a stale view with an error under it.
 export function isStale(err) {
-  return Boolean(err) && err.status === 409 && STALE_CODES.includes(err.code);
+  return Boolean(err) && err.status === 409 && Boolean(err.data) && err.data.stale === true;
 }

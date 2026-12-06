@@ -3,6 +3,7 @@
 // across visits (Claude's call: no saving).
 import { PACKET_STATUSES } from './limits.js';
 import { statusLabel } from './status.js';
+import { byName } from './names.js';
 
 const statusOf = (person) => (person && person.receiving ? person.receiving.status : null);
 
@@ -26,7 +27,6 @@ const rank = (person) => {
   const at = PACKET_STATUSES.indexOf(statusOf(person));
   return at < 0 ? PACKET_STATUSES.length : at;
 };
-const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'en', { sensitivity: 'base' });
 
 // The rows to show: the people the Show option keeps (an unknown value shows all), by name, or
 // by status then name when `byStatus`. Returns a new list.

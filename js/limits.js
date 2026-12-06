@@ -12,7 +12,16 @@ export const LIMITS = {
   keyMax: 6,
   pickupCodeMax: 40,
   packetNotesMax: 300,
+  chatMax: 1000,
+  emailMax: 254,
+  // The most read marks one POST /api/chat/read may carry (the site sends them in chunks of this).
+  chatReadsMax: 20,
   body: 8192,
+  // The most bytes one pasted list of addresses may carry (200 lines, each sent as line, name and address).
+  pasteBody: 262144,
+  // At most this many lines in one paste, each (as the line, the name and the address) this long.
+  pasteLines: 200,
+  pasteLineMax: 400,
 };
 
 // A packet's status keys, in the order a packet moves through them. The keys stay as stored;
@@ -66,7 +75,9 @@ export function cleanGridCode(code) {
 
 const ORDINALS = ['first', 'second', 'third'];
 
-export function cleanSignup(body) {
+// `opts.email`: a Yes also needs a good address (the Yes form and the answer route ask for it;
+// the demo Nodes, made by the Worker, do not). A No never needs one.
+export function cleanSignup(body, opts = {}) {
   const errors = {};
   const b = body && typeof body === 'object' ? body : {};
   if (b.answer !== 'yes' && b.answer !== 'no') {
@@ -87,6 +98,13 @@ export function cleanSignup(body) {
     facts.push(take(`fact${i + 1}`, rawFacts[i], 1, LIMITS.factMax,
       `Add a ${ORDINALS[i]} fact.`, `Keep each fact to ${LIMITS.factMax} characters or fewer.`));
   }
+  let email;
+  if (opts.email) {
+    const e = cleanEmail(b.email);
+    if (!e.ok) errors.email = e.error;
+    else if (e.value === null) errors.email = 'Add an email address for reminders.';
+    else email = e.value;
+  }
   const l = b.locker && typeof b.locker === 'object' ? b.locker : {};
   const name = take('lockerName', l.name, 1, LIMITS.lockerNameMax,
     'Add a name for the point of delivery.', `Keep the name to ${LIMITS.lockerNameMax} characters or fewer.`);
@@ -95,7 +113,63 @@ export function cleanSignup(body) {
   const note = take('lockerNote', l.note, 0, LIMITS.lockerNoteMax,
     '', `Keep the note to ${LIMITS.lockerNoteMax} characters or fewer.`);
   if (Object.keys(errors).length) return { ok: false, errors };
-  return { ok: true, value: { answer: 'yes', facts, locker: { name, address, note } } };
+  const value = { answer: 'yes', facts, locker: { name, address, note } };
+  if (opts.email) value.email = email;
+  return { ok: true, value };
+}
+
+// The words for an address that is not one (the Worker and the site share them).
+export const EMAIL_FORMAT_ERROR = 'Enter an address like name@example.com.';
+
+// An email address: trimmed and lower-cased; empty clears it (value null). Only a simple
+// something@something.something check, as the address is for a mail link, not for delivery rules.
+export function cleanEmail(raw) {
+  if (raw === null || raw === undefined) return { ok: true, value: null, error: null };
+  if (typeof raw !== 'string') return { ok: false, value: null, error: EMAIL_FORMAT_ERROR };
+  const value = raw.trim().toLowerCase();
+  if (value === '') return { ok: true, value: null, error: null };
+  if (value.length > LIMITS.emailMax) {
+    return { ok: false, value, error: `Keep the address to ${LIMITS.emailMax} characters or fewer.` };
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+    return { ok: false, value, error: EMAIL_FORMAT_ERROR };
+  }
+  return { ok: true, value, error: null };
+}
+
+// Pasted lines of "Name, address" as [{ line, name, email }], blank lines skipped. A line splits
+// at a tab (two Excel columns), else as "Name <address>" (how Outlook copies a person), else at
+// its last comma (a name may hold commas, an address never does). A line with none of these
+// keeps its whole text as the name and an empty address. `line` is the line as pasted, trimmed.
+export function parseAddressLines(text) {
+  const out = [];
+  for (const raw of String(text ?? '').split(/\r\n|\r|\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    let name = line;
+    let email = '';
+    const angle = /^(.*)<([^<>]*)>$/.exec(line);
+    if (line.includes('\t')) {
+      const parts = line.split('\t').map((x) => x.trim());
+      name = parts[0];
+      email = parts.slice(1).find(Boolean) || '';
+    } else if (angle) {
+      name = angle[1].trim().replace(/^"(.*)"$/, '$1').trim();
+      email = angle[2].trim();
+    } else if (line.includes(',')) {
+      const at = line.lastIndexOf(',');
+      name = line.slice(0, at).trim();
+      email = line.slice(at + 1).trim();
+    }
+    out.push({ line, name, email });
+  }
+  return out;
+}
+
+// A chat message: the ends trimmed, line breaks inside kept, 1 to LIMITS.chatMax characters.
+export function cleanChat(raw) {
+  return cleanText(raw, 1, LIMITS.chatMax, 'Write a message first.',
+    `Keep the message to ${LIMITS.chatMax} characters or fewer.`);
 }
 
 // A packet change from the Santa. Every field is optional; only the ones given are returned.

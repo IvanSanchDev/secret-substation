@@ -2,16 +2,16 @@
 // draw (Energize the grid, Undo draw), two tabs (Roster: add, rename, remove, admins, key resets;
 // Control Center, in views/control.js: every answer in one table, with each Node's Secret
 // Substation and their packet's status and pickup code), and Close season at the bottom.
-import { h, fill, screenBusy, setNote, plural } from '../dom.js';
+import { h, fill, screenBusy, setNote, plural, focusFirst } from '../dom.js';
 import { api } from '../api.js';
 import { messageFor, MESSAGES } from '../messages.js';
 import { makeRunner } from '../runner.js';
-import { cleanName, cleanGridCode, LIMITS, CLOSE_PHRASE, DRAW_MIN } from '../limits.js';
+import { cleanName, cleanGridCode, cleanEmail, parseAddressLines, LIMITS, CLOSE_PHRASE, DRAW_MIN } from '../limits.js';
 import * as store from '../store.js';
 import { formatWhen } from '../dates.js';
 import { lamp } from './lamp.js';
 import { loadErrorBand } from './band.js';
-import { confirmRow } from './fields.js';
+import { confirmRow, copyText } from './fields.js';
 import { renderControlCenter } from './control.js';
 
 const RESET_ADMIN_NOTE = MESSAGES.is_admin;
@@ -27,8 +27,13 @@ const isLocked = (p) => Boolean(p.lockedUntil) && new Date(p.lockedUntil).getTim
 
 export function renderAdmin({ go, refreshHeader }) {
   let data = null;
-  let renaming = null;            // person id being renamed
-  let confirming = null;          // { id, kind: 'remove' | 'reset' | 'demote' }
+  // The one roster row being edited, and how: { id, kind }, kind 'rename' or 'email' (its inline
+  // form) or 'remove' | 'reset' | 'demote' (its one-step confirm). Opening one closes any other.
+  let editing = null;
+  // The Paste addresses box: whether it is open, what is typed in it and its note ({ text, tone }
+  // or null), kept across redraws. The toggle beside Add Node keeps the text; Close clears it.
+  let paste = { open: false, text: '', note: null };
+  let pasteToggle = null;         // the "Paste addresses" button of the current page
   const rowNotes = new Map();     // person id -> { text, tone }, beside the Roster's actions
   const controlNotes = new Map(); // person id -> { text, tone }, beside the Control Center's actions
   let drawConfirm = null;         // 'energize' | 'undo' while its one-step confirm shows
@@ -46,6 +51,12 @@ export function renderAdmin({ go, refreshHeader }) {
 
   const myId = () => String(store.get('personId') || '');
   const isMe = (p) => String(p.id) === myId();
+
+  const CONFIRMS = ['remove', 'reset', 'demote'];
+  const isEditing = (id, kind) => Boolean(editing) && editing.id === id && editing.kind === kind;
+  const edit = (id, kind) => { editing = { id, kind }; };
+  // Leaves an edit when it is still the open one (another row may have been opened meanwhile).
+  const endEdit = (id, kind) => { if (isEditing(id, kind)) editing = null; };
 
   function signOutLocally() {
     store.clearSession();
@@ -93,7 +104,7 @@ export function renderAdmin({ go, refreshHeader }) {
   // turned to "Admins only.".
   async function reload() {
     const res = await run(null, () => api.get('/api/admin/state'), { onError: (err) => loadErrorBand(band, err, load) });
-    if (res.error) return false;
+    if (!res.ok) return false;
     data = res.value;
     return true;
   }
@@ -111,17 +122,9 @@ export function renderAdmin({ go, refreshHeader }) {
     const copyBtn = h('button', { type: 'button', class: 'btn' }, 'Copy');
     const codeNoteSet = (text, tone) => setNote(codeNote, text, tone);
 
-    copyBtn.addEventListener('click', async () => {
-      const text = data.gridCode || codeInput.value;
-      try {
-        await navigator.clipboard.writeText(text);
-        codeNoteSet('Copied', 'ok');
-      } catch {
-        codeInput.focus();
-        codeInput.select();
-        codeNoteSet('Copy is not available here. The code is selected, so press Ctrl+C.', 'caution');
-      }
-    });
+    copyBtn.addEventListener('click', () => copyText({
+      text: data.gridCode || codeInput.value, input: codeInput, note: codeNote, selected: 'The code is selected',
+    }));
     codeInput.addEventListener('input', () => codeNoteSet(''));
 
     codeSave.addEventListener('click', async () => {
@@ -131,7 +134,7 @@ export function renderAdmin({ go, refreshHeader }) {
       const res = await run(codeSave, () => api.put('/api/admin/settings', { gridCode: clean.value }), {
         label: 'Saving...', onError: (err) => codeNoteSet(messageFor(err), 'error'),
       });
-      if (!res || res.error) return;
+      if (!res.ok) return;
       const { gridCode } = res.value;
       data.gridCode = gridCode;
       store.set('gridCode', gridCode); // this browser keeps working with the new code
@@ -151,7 +154,7 @@ export function renderAdmin({ go, refreshHeader }) {
       const res = await run(button, () => api.put('/api/admin/settings', { drawDate: value }), {
         label: 'Saving...', onError: (err) => dateNoteSet(messageFor(err), 'error'),
       });
-      if (!res || res.error) return;
+      if (!res.ok) return;
       const { drawDate } = res.value;
       data.drawDate = drawDate;
       dateInput.value = drawDate || '';
@@ -183,6 +186,14 @@ export function renderAdmin({ go, refreshHeader }) {
     const idle = data.phase === 'drawn' ? 'A new name can sign up and be wired in.' : '';
     const note = h('span', { id: 'a-add-note', class: 'note', 'aria-live': 'polite' }, idle);
     const button = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Add Node');
+    pasteToggle = h('button', {
+      type: 'button', class: 'btn', 'aria-expanded': paste.open ? 'true' : 'false', 'aria-controls': 'a-paste-box',
+      onclick: () => {
+        paste.open = !paste.open;
+        drawPaste();
+        if (paste.open) focusFirst(pasteWrap, '#a-paste');
+      },
+    }, 'Paste addresses');
     const noteSet = (text, tone) => setNote(note, text || idle, text ? tone : undefined);
     input.addEventListener('input', () => noteSet(''));
     const form = h('form', { class: 'add-form', novalidate: true, onsubmit: async (event) => {
@@ -192,14 +203,14 @@ export function renderAdmin({ go, refreshHeader }) {
       const res = await run(button, () => api.post('/api/admin/people', { name: clean.value }), {
         label: 'Adding...', onError: rosterError((err) => { noteSet(messageFor(err), 'error'); input.focus(); }),
       });
-      if (!res || res.error) return;
+      if (!res.ok) return;
       const created = res.value;
       if (!(await refresh())) return;
       rowNotes.set(created.id, { text: 'Added. They set their own switching key when they first sign in.', tone: 'ok' });
       drawRoster();
-      const fresh = document.getElementById('a-add');
-      if (fresh) { fresh.value = ''; fresh.focus(); }
-    } }, input, button, note);
+      const fresh = focusFirst(document, '#a-add');
+      if (fresh) fresh.value = '';
+    } }, input, button, pasteToggle, note);
     return form;
   }
 
@@ -227,6 +238,67 @@ export function renderAdmin({ go, refreshHeader }) {
   }
 
   const rosterWrap = h('div', { class: 'roster-wrap' });
+  const pasteWrap = h('div', { class: 'paste-wrap' });
+
+  // The "Paste addresses" box: one line per person (Name, address; or two Excel columns). It opens
+  // from the button beside Add Node. The note beside Save says how many saved and lists the lines
+  // that matched no one or failed the check; those lines stay in the box to fix and send again.
+  function drawPaste() {
+    if (pasteToggle) pasteToggle.setAttribute('aria-expanded', paste.open ? 'true' : 'false');
+    if (!paste.open) {
+      fill(pasteWrap);
+      return;
+    }
+    const area = h('textarea', {
+      id: 'a-paste', rows: 6, autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'a-paste-note',
+      placeholder: 'One line per person: Name, address',
+    });
+    area.value = paste.text;
+    const note = h('span', { id: 'a-paste-note', class: 'note', 'aria-live': 'polite' });
+    const showNote = (text, tone) => {
+      paste.note = text ? { text, tone } : null;
+      setNote(note, text, tone);
+    };
+    if (paste.note) setNote(note, paste.note.text, paste.note.tone);
+    area.addEventListener('input', () => {
+      paste.text = area.value;
+      if (paste.note) showNote('');
+    });
+    const save = h('button', { type: 'button', class: 'btn btn-primary' }, 'Save');
+    const close = h('button', { type: 'button', class: 'btn', onclick: () => {
+      paste = { open: false, text: '', note: null };
+      drawPaste();
+    } }, 'Close');
+    save.addEventListener('click', async () => {
+      const entries = parseAddressLines(area.value);
+      const problem = !entries.length ? 'Paste at least one line first.'
+        : entries.length > LIMITS.pasteLines ? `At most ${LIMITS.pasteLines} lines at a time.`
+        : entries.some((e) => [e.line, e.name, e.email].some((x) => x.length > LIMITS.pasteLineMax))
+          ? `A line is longer than ${LIMITS.pasteLineMax} characters. Shorten or remove it.` : null;
+      if (problem) {
+        showNote(problem, 'error');
+        area.focus();
+        return;
+      }
+      const res = await run(save, () => api.post('/api/admin/emails', { entries }), {
+        label: 'Saving...', onError: (err) => showNote(messageFor(err), 'error'),
+      });
+      if (!res.ok) return;
+      const { saved, unmatched, invalid } = res.value;
+      const parts = [`${Number(saved) || 0} saved.`];
+      // A tab (two pasted columns) reads as a comma in the note.
+      const shown = (lines) => lines.map((l) => l.replace(/\s*\t\s*/g, ', ')).join('; ');
+      if (unmatched.length) parts.push(`No one on the roster: ${shown(unmatched)}.`);
+      if (invalid.length) parts.push(`Not an address: ${shown(invalid)}.`);
+      const keep = new Set([...unmatched, ...invalid]);
+      paste.text = entries.filter((e) => keep.has(e.line)).map((e) => e.line).join('\n');
+      paste.note = { text: parts.join(' '), tone: keep.size ? 'caution' : 'ok' };
+      if (await refresh()) drawPaste();
+    });
+    fill(pasteWrap, h('div', { class: 'paste-box', id: 'a-paste-box' },
+      area,
+      h('div', { class: 'action-row' }, save, close, note)));
+  }
   const controlWrap = h('div');
 
   function setRowNote(id, text, tone) {
@@ -234,36 +306,74 @@ export function renderAdmin({ go, refreshHeader }) {
     else rowNotes.delete(id);
   }
 
+  // The inline edit form of a roster cell (Rename, Edit email): the input, Save and Cancel, the
+  // row note for a problem, and the focus. `close()` leaves the edit mode; `onSubmit({ save,
+  // showNote })` does the checking and the request.
+  function inlineForm(p, input, { className = '', close, onSubmit }) {
+    const save = h('button', { type: 'submit', class: 'btn btn-primary btn-small' }, 'Save');
+    const cancel = h('button', { type: 'button', class: 'btn btn-small', onclick: () => { close(); setRowNote(p.id); drawRoster(); } }, 'Cancel');
+    input.addEventListener('input', () => { if (rowNotes.has(p.id)) { setRowNote(p.id); const n = rosterWrap.querySelector(`[data-note="${p.id}"]`); if (n) fill(n, ''); } });
+    queueMicrotask(() => { input.focus(); input.select(); });
+    const showNote = (text) => {
+      setRowNote(p.id, text, 'error');
+      const n = rosterWrap.querySelector(`[data-note="${p.id}"]`);
+      if (n) setNote(n, text, 'error', 'row-note');
+      input.focus();
+    };
+    return h('form', { class: `rename-form${className ? ` ${className}` : ''}`, novalidate: true, onsubmit: (event) => {
+      event.preventDefault();
+      return onSubmit({ save, showNote });
+    } }, input, save, cancel);
+  }
+
   function nameCell(p) {
-    if (renaming !== p.id) {
+    if (!isEditing(p.id, 'rename')) {
       return h('span', { class: 'person-name' }, String(p.name),
         p.isAdmin && h('span', { class: 'badge' }, 'Admin'),
         isMe(p) && h('span', { class: 'badge badge-quiet' }, 'You'));
     }
     const input = h('input', { type: 'text', maxlength: LIMITS.nameMax + 20, autocomplete: 'off', 'aria-label': `New name for ${p.name}` });
     input.value = p.name;
-    const save = h('button', { type: 'submit', class: 'btn btn-primary btn-small' }, 'Save');
-    const cancel = h('button', { type: 'button', class: 'btn btn-small', onclick: () => { renaming = null; setRowNote(p.id); drawRoster(); } }, 'Cancel');
-    input.addEventListener('input', () => { if (rowNotes.has(p.id)) { setRowNote(p.id); const n = rosterWrap.querySelector(`[data-note="${p.id}"]`); if (n) fill(n, ''); } });
-    queueMicrotask(() => { input.focus(); input.select(); });
-    return h('form', { class: 'rename-form', novalidate: true, onsubmit: async (event) => {
-      event.preventDefault();
-      const clean = cleanName(input.value);
-      const showNote = (text) => {
-        setRowNote(p.id, text, 'error');
-        const n = rosterWrap.querySelector(`[data-note="${p.id}"]`);
-        if (n) setNote(n, text, 'error', 'row-note');
-        input.focus();
-      };
-      if (!clean.ok) { showNote(clean.error); return; }
-      if (clean.value === p.name) { renaming = null; drawRoster(); return; }
-      const res = await run(save, () => api.patch(`/api/admin/people/${p.id}`, { name: clean.value }), {
-        label: 'Saving...', onError: rosterError((err) => showNote(messageFor(err))),
-      });
-      if (!res || res.error) return;
-      renaming = null;
-      if (await refresh()) { setRowNote(p.id, 'Renamed.', 'ok'); drawRoster(); }
-    } }, input, save, cancel);
+    return inlineForm(p, input, {
+      close: () => endEdit(p.id, 'rename'),
+      onSubmit: async ({ save, showNote }) => {
+        const clean = cleanName(input.value);
+        if (!clean.ok) { showNote(clean.error); return; }
+        if (clean.value === p.name) { endEdit(p.id, 'rename'); drawRoster(); return; }
+        const res = await run(save, () => api.patch(`/api/admin/people/${p.id}`, { name: clean.value }), {
+          label: 'Saving...', onError: rosterError((err) => showNote(messageFor(err))),
+        });
+        if (!res.ok) return;
+        endEdit(p.id, 'rename');
+        if (await refresh()) { setRowNote(p.id, 'Renamed.', 'ok'); drawRoster(); }
+      },
+    });
+  }
+
+  // The address cell: the address (an empty cell gets the dash from the CSS), or the inline form
+  // while it is edited. An empty box sends '' (the Worker's way to clear).
+  function emailCell(p) {
+    if (!isEditing(p.id, 'email')) return p.email ? h('span', { class: 'email-text' }, String(p.email)) : null;
+    const field = h('input', {
+      type: 'text', inputmode: 'email', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+      maxlength: LIMITS.emailMax + 20, 'aria-label': `Email for ${p.name}`,
+    });
+    field.value = p.email || '';
+    return inlineForm(p, field, {
+      className: 'email-form',
+      close: () => endEdit(p.id, 'email'),
+      onSubmit: async ({ save, showNote }) => {
+        const clean = cleanEmail(field.value);
+        if (!clean.ok) { showNote(clean.error); return; }
+        if (clean.value === (p.email || null)) { endEdit(p.id, 'email'); drawRoster(); return; }
+        const res = await run(save, () => api.put(`/api/admin/people/${p.id}/email`, { email: clean.value || '' }), {
+          label: 'Saving...', onError: rosterError((err) => showNote(messageFor(err))),
+        });
+        if (!res.ok) return;
+        endEdit(p.id, 'email');
+        if (await refresh()) { setRowNote(p.id, clean.value ? 'Email saved.' : 'Email cleared.', 'ok'); drawRoster(); }
+      },
+    });
   }
 
   function actionCell(p) {
@@ -271,8 +381,8 @@ export function renderAdmin({ go, refreshHeader }) {
       rowNotes.has(p.id) ? rowNotes.get(p.id).text : '');
     const showNote = (text, tone = 'error') => { setRowNote(p.id, text, tone); setNote(noteEl, text, tone, 'row-note'); };
 
-    if (confirming && confirming.id === p.id) {
-      const kind = confirming.kind;
+    if (editing && editing.id === p.id && CONFIRMS.includes(editing.kind)) {
+      const kind = editing.kind;
       const question = {
         remove: isMe(p)
           ? `Remove yourself, ${p.name}? You will be signed out and your entries deleted.`
@@ -290,17 +400,17 @@ export function renderAdmin({ go, refreshHeader }) {
         }[kind];
         const res = await run(yes, request, {
           onError: rosterError((err) => {
-            confirming = null;
+            endEdit(p.id, kind);
             setRowNote(p.id, messageFor(err), err.code === 'not_found' ? 'caution' : 'error');
             drawRoster();
           }),
           onStale: (err) => {
-            confirming = null;
+            endEdit(p.id, kind);
             return staleRow(p.id, err);
           },
         });
-        if (!res || res.error) return;
-        confirming = null;
+        if (!res.ok) return;
+        endEdit(p.id, kind);
         if (isMe(p) && kind === 'remove') {
           signOutLocally();
           go('#/signin', 'You have been removed from the exchange.');
@@ -318,39 +428,39 @@ export function renderAdmin({ go, refreshHeader }) {
           drawRoster();
         }
       });
-      const no = h('button', { type: 'button', class: 'btn btn-small', onclick: () => { confirming = null; drawRoster(); } }, 'Cancel');
+      const no = h('button', { type: 'button', class: 'btn btn-small', onclick: () => { endEdit(p.id, kind); drawRoster(); } }, 'Cancel');
       return confirmRow({ question, yes, cancel: no, note: noteEl });
     }
 
     const toggleAdmin = h('button', { type: 'button', class: 'btn btn-small' }, p.isAdmin ? 'Remove admin' : 'Make admin');
     toggleAdmin.addEventListener('click', async () => {
-      if (p.isAdmin && isMe(p)) { confirming = { id: p.id, kind: 'demote' }; drawRoster(); return; }
+      if (p.isAdmin && isMe(p)) { edit(p.id, 'demote'); drawRoster(); return; }
       const res = await run(toggleAdmin, () => api.patch(`/api/admin/people/${p.id}`, { isAdmin: !p.isAdmin }), {
         label: 'Saving...', onError: rosterError((err) => showNote(messageFor(err))), onStale: (err) => staleRow(p.id, err),
       });
-      if (!res || res.error) return;
+      if (!res.ok) return;
       if (await refresh()) { setRowNote(p.id, p.isAdmin ? 'No longer an admin.' : 'Now an admin.', 'ok'); drawRoster(); }
     });
-    const rename = h('button', { type: 'button', class: 'btn btn-small', onclick: () => { renaming = p.id; confirming = null; setRowNote(p.id); drawRoster(); } }, 'Rename');
+    const rename = h('button', { type: 'button', class: 'btn btn-small', onclick: () => { edit(p.id, 'rename'); setRowNote(p.id); drawRoster(); } }, 'Rename');
+    const editEmail = h('button', { type: 'button', class: 'btn btn-small', onclick: () => { edit(p.id, 'email'); setRowNote(p.id); drawRoster(); } }, 'Edit email');
     // An admin's key cannot be reset (the server refuses too), so the button is off and the reason sits beside it.
     const reset = h('button', {
       type: 'button', class: 'btn btn-small', disabled: p.isAdmin, 'aria-describedby': p.isAdmin ? `reset-hint-${p.id}` : null,
-      onclick: () => { confirming = { id: p.id, kind: 'reset' }; renaming = null; setRowNote(p.id); drawRoster(); },
+      onclick: () => { edit(p.id, 'reset'); setRowNote(p.id); drawRoster(); },
     }, 'Reset key');
     // A Node in the draw cannot be removed (the loop would break): say so beside the row, no
     // confirm. The page is read again first, as another admin may have undone the draw since.
-    const askRemove = () => { confirming = { id: p.id, kind: 'remove' }; setRowNote(p.id); drawRoster(); };
+    const askRemove = () => { edit(p.id, 'remove'); setRowNote(p.id); drawRoster(); };
     const remove = h('button', { type: 'button', class: 'btn btn-small btn-danger-line', 'data-remove': p.id, onclick: async () => {
-      renaming = null;
       if (!p.inDraw) { askRemove(); return; }
-      confirming = null;
+      editing = null;
       if (!(await busy(remove, () => refresh(), 'Checking...'))) return;
       const now = data.people.find((q) => q.id === p.id);
       if (!now) return; // removed elsewhere: the refreshed roster already shows it
       if (now.inDraw) showInDraw(p.id);
       else askRemove();
     } }, 'Remove');
-    return h('div', { class: 'row-actions' }, rename, toggleAdmin, reset, remove,
+    return h('div', { class: 'row-actions' }, rename, editEmail, toggleAdmin, reset, remove,
       p.isAdmin && h('span', { id: `reset-hint-${p.id}`, class: 'note row-note' }, RESET_ADMIN_NOTE), noteEl);
   }
 
@@ -358,8 +468,7 @@ export function renderAdmin({ go, refreshHeader }) {
   function showInDraw(id) {
     setRowNote(id, MESSAGES.in_draw, 'caution');
     drawRoster();
-    const button = rosterWrap.querySelector(`[data-remove="${id}"]`);
-    if (button) button.focus();
+    focusFirst(rosterWrap, `[data-remove="${id}"]`);
   }
 
   // A stale refusal on a row (in_draw: the grid was energized since the page loaded; last_admin:
@@ -388,9 +497,10 @@ export function renderAdmin({ go, refreshHeader }) {
     fill(rosterWrap,
       h('table', { class: 'grid-table roster' },
         h('caption', { class: 'sr-only' }, 'Roster'),
-        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Node'), h('th', { scope: 'col' }, 'Switching key'), h('th', { scope: 'col' }, 'Actions'))),
-        h('tbody', {}, people.map((p) => h('tr', { class: renaming === p.id || (confirming && confirming.id === p.id) ? 'editing' : '' },
+        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Node'), h('th', { scope: 'col' }, 'Email'), h('th', { scope: 'col' }, 'Switching key'), h('th', { scope: 'col' }, 'Actions'))),
+        h('tbody', {}, people.map((p) => h('tr', { class: editing && editing.id === p.id ? 'editing' : '' },
           h('td', { 'data-label': 'Node', class: 'cell-name' }, nameCell(p)),
+          h('td', { 'data-label': 'Email', class: !isEditing(p.id, 'email') && !p.email ? 'cell-empty' : 'cell-email' }, emailCell(p)),
           h('td', { 'data-label': 'Switching key' }, setupCell(p)),
           h('td', { 'data-label': 'Actions', class: 'cell-actions' }, actionCell(p)))))),
       !people.length && h('p', { class: 'empty-line' }, 'No Nodes yet. Add the first one above.'));
@@ -418,12 +528,7 @@ export function renderAdmin({ go, refreshHeader }) {
   const drawWrap = h('div', { class: 'draw-wrap' });
 
   // Focus a control of the draw section after it was rebuilt: the first of `selectors` found.
-  const focusDraw = (...selectors) => {
-    for (const selector of selectors) {
-      const el = drawWrap.querySelector(selector);
-      if (el) { el.focus(); return; }
-    }
-  };
+  const focusDraw = (...selectors) => { focusFirst(drawWrap, ...selectors); };
 
   // Shows a note beside the draw controls once the page is current: after a refresh when
   // `reloadFirst` (the counts or the phase changed), then focuses the section's main control.
@@ -463,7 +568,7 @@ export function renderAdmin({ go, refreshHeader }) {
           onStale: (err) => drawResult(plainMessage(err), 'error', true),
           onError: (err) => drawResult(plainMessage(err), 'error', false),
         });
-        if (!res || res.error) return;
+        if (!res.ok) return;
         drawResult(`Energized. ${plural(Number(res.value.count) || 0, 'Secret Substation')} can now reveal their Node.`, 'ok', true);
       });
       return drawConfirmRow(`Energize with ${plural(yesCount, 'Node')}? Sign-ups close.`, yes, note);
@@ -498,10 +603,14 @@ export function renderAdmin({ go, refreshHeader }) {
           onStale: (err) => drawResult(plainMessage(err), 'error', true),
           onError: (err) => drawResult(plainMessage(err), 'error', false),
         });
-        if (!res || res.error) return;
+        if (!res.ok) return;
         drawResult('Draw undone. Every pairing is gone and sign-up is open again.', 'ok', true);
       });
-      return [status, drawConfirmRow('Undo the draw? Every pairing is deleted and sign-up opens again.', yes, note)];
+      const chats = Number(data.chatCount) || 0;
+      const chatLine = chats > 0
+        ? ` The ${chats} chat ${chats === 1 ? 'message is' : 'messages are'} deleted too.`
+        : '';
+      return [status, drawConfirmRow(`Undo the draw? Every pairing is deleted and sign-up opens again.${chatLine}`, yes, note)];
     }
 
     const undo = opened === 0 && h('button', { type: 'button', class: 'btn', 'data-k': 'undo', onclick: () => {
@@ -529,8 +638,7 @@ export function renderAdmin({ go, refreshHeader }) {
     if (reloadFirst && !(await refresh())) return;
     keepNote('demo', null, text, tone);
     drawDemo();
-    const next = demoWrap.querySelector('button:not([disabled])');
-    if (next) next.focus();
+    focusFirst(demoWrap, 'button:not([disabled])');
   }
 
   function drawDemo() {
@@ -552,13 +660,13 @@ export function renderAdmin({ go, refreshHeader }) {
     add.addEventListener('click', async () => {
       notes.delete('demo');
       const res = await run(add, () => api.post('/api/admin/demo'), { label: 'Adding...', ...failed });
-      if (!res || res.error) return;
+      if (!res.ok) return;
       demoResult(`Added ${plural(Number(res.value.added) || 0, 'demo Node')}. Sign in as any of them with the demo switching key.`, 'ok', true);
     });
     remove.addEventListener('click', async () => {
       notes.delete('demo');
       const res = await run(remove, () => api.del('/api/admin/demo'), { label: 'Removing...', ...failed });
-      if (!res || res.error) return;
+      if (!res.ok) return;
       const n = Number(res.value.removed) || 0;
       demoResult(n ? `Removed ${plural(n, 'demo Node')} and their sign-ins.` : 'There were no demo Nodes to remove.', 'ok', true);
     });
@@ -588,7 +696,7 @@ export function renderAdmin({ go, refreshHeader }) {
       const res = await run(button, () => api.post('/api/admin/close-season', { confirm: CLOSE_PHRASE }), {
         label: 'Closing...', onError: (err) => keepNote('close', note, plainMessage(err), 'error'),
       });
-      if (!res || res.error) return;
+      if (!res.ok) return;
       notes.clear();
       rowNotes.clear();
       controlNotes.clear();
@@ -600,8 +708,7 @@ export function renderAdmin({ go, refreshHeader }) {
       // Everything changed (answers, entries, the energize date), so the whole page redraws.
       if (!(await reload())) return;
       drawAll();
-      const fresh = document.getElementById('a-close');
-      if (fresh) fresh.focus();
+      focusFirst(document, '#a-close');
     });
     return h('div', { class: 'close-season' },
       h('p', { class: 'note caution', id: 'a-close-what' },
@@ -631,7 +738,7 @@ export function renderAdmin({ go, refreshHeader }) {
       }, t.label);
     });
     const panels = {
-      roster: [addForm(), rosterWrap],
+      roster: [addForm(), pasteWrap, rosterWrap],
       control: [controlWrap],
     };
     const panelEls = TABS.map((t) => h('div', {
@@ -696,6 +803,7 @@ export function renderAdmin({ go, refreshHeader }) {
       closeSection());
     drawDemo();
     drawDraw();
+    drawPaste();
     drawRoster();
     drawAnswers();
   }
