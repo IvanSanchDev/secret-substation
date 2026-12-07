@@ -140,16 +140,20 @@ export function renderMe({ go, refreshHeader }) {
         h('button', { type: 'button', class: 'btn-link', onclick: () => { screen = 'form'; draw(); } }, 'Changed your mind?')));
   }
 
-  // Your own nameplate data and point of delivery, as your Secret Substation sees them.
+  // Your own entries: nameplate data, email (only you and the admins see it) and point of delivery.
   function entriesList() {
+    const emailValue = me.email
+      ? [h('span', {}, me.email), ' ', h('span', { class: 'note' }, 'Only you and the admins see it.')]
+      : h('span', { class: 'muted' }, 'Not set');
     const rows = [
       ...me.facts.map((fact, i) => [`Nameplate data ${i + 1}`, fact]),
+      ['Email (for reminders)', emailValue],
       ['Point of delivery', me.locker.name],
       ['Locker address', me.locker.address],
       me.locker.note ? ['Note', me.locker.note] : null,
     ].filter(Boolean);
     return h('dl', { class: 'summary' }, rows.map(([term, value]) => h('div', { class: 'summary-row' },
-      h('dt', {}, term), h('dd', {}, String(value)))));
+      h('dt', {}, term), h('dd', {}, value))));
   }
 
   function drawSummary() {

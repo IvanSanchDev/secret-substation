@@ -4,8 +4,6 @@
 // which the CSS shows as a dash. Above the table, "Show" filters by status, and a "Sort by
 // status" toggle beside it sorts by status, as the Status header does on a computer (on phones
 // the card layout hides the header, so the toggle is the way there).
-// Above the table, "Email reminders": per list a mail link (recipients in BCC), "Copy addresses"
-// and a gray note; the app sends nothing itself.
 // After the draw the last column, Actions, changes the loop: Wire in, Take out, Take over and
 // Hand back, each through a one-step confirm in its cell, with the result noted beside the row.
 import { h, fill, setNote, focusFirst } from '../dom.js';
@@ -13,10 +11,9 @@ import { api } from '../api.js';
 import { messageFor } from '../messages.js';
 import { statusLabel, statusLamp } from '../status.js';
 import { formatNumericDate } from '../dates.js';
-import { MAILTO_MAX, reminderLists, mailtoFor } from '../reminders.js';
 import { SHOW_OPTIONS, controlRows, isWaiting } from '../control.js';
 import { lamp } from './lamp.js';
-import { confirmRow, copyText } from './fields.js';
+import { confirmRow } from './fields.js';
 
 // The row notes key for a note about the whole table (a person id is never this string).
 const TABLE_NOTE = 'table';
@@ -84,41 +81,6 @@ const santaCell = (p, c) => {
   return h('td', { 'data-label': 'Secret Substation' },
     h('span', { class: 'santa-stack' }, h('span', {}, name), p.covered && h('span', { class: 'badge badge-quiet' }, 'Covering')));
 };
-
-// The link people get in a reminder: this page's own address.
-const siteUrl = () => {
-  const loc = globalThis.location;
-  return loc ? `${loc.origin ?? ''}${loc.pathname ?? ''}` : '';
-};
-
-const TOO_LONG = 'Too many for a mail link, so this copies the addresses. Paste them into Bcc.';
-
-// One reminder list: its main button, "Copy addresses" and the notes beside them. The main button
-// is a mail link; with nobody to write to it is a disabled button, and when the link would be too
-// long it is a button that copies the addresses instead.
-function reminderItem(list) {
-  const withEmail = list.people.filter((q) => q.email);
-  const without = list.people.filter((q) => !q.email);
-  const addresses = withEmail.map((q) => q.email);
-  const href = addresses.length ? mailtoFor({ bcc: addresses, subject: list.subject, body: list.body }) : '';
-  const tooLong = href.length > MAILTO_MAX;
-  const feedback = h('span', { class: 'note', 'aria-live': 'polite' });
-  // Where the addresses are selected when the clipboard is not available (hidden until then).
-  const fallback = h('input', { type: 'text', readonly: '', 'aria-label': `${list.label} addresses`, class: 'rem-copy', hidden: '' });
-  fallback.value = addresses.join('; ');
-  const copy = () => copyText({ text: fallback.value, input: fallback, note: feedback, selected: 'The addresses are selected' });
-  const main = href && !tooLong
-    ? h('a', { class: 'btn btn-small', href }, list.label)
-    : h('button', { type: 'button', class: 'btn btn-small', 'data-main': '', disabled: !href, onclick: copy }, list.label);
-  const n = list.people.length;
-  const parts = [n === 1 ? '1 person' : `${n} people`];
-  if (without.length) parts.push(`${without.length} ${without.length === 1 ? 'has' : 'have'} no email: ${without.map((q) => q.name).join(', ')}`);
-  const counts = h('span', { class: 'note' }, parts.join(', '), tooLong && ` ${TOO_LONG}`);
-  return h('div', { class: 'rem-item', 'data-reminder': list.key },
-    main,
-    h('button', { type: 'button', class: 'btn btn-small', disabled: !addresses.length, onclick: copy }, 'Copy addresses'),
-    counts, feedback, fallback);
-}
 
 // The one list of columns: the header row and every body row come from it, in this order, each cell
 // carrying its label as `data-label` (the CSS widths and the phone cards key on it). `ctx` is
@@ -293,12 +255,7 @@ export function renderControlCenter(data, ctx = {}) {
     tbody);
   drawRows();
 
-  const reminders = h('div', { class: 'reminders' },
-    h('strong', { class: 'reminders-title' }, 'Email reminders'),
-    reminderLists(data, ctx.siteUrl ?? siteUrl()).map(reminderItem));
-
   return h('div', { class: 'control-center' },
-    reminders,
     h('div', { class: 'inline-row cc-tools' }, h('label', { for: 'cc-show' }, 'Show'), select, sortToggle, note, tableNote),
     h('div', { class: 'answers-wrap' }, table));
 }

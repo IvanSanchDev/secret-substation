@@ -2,6 +2,27 @@
 
 What changed in each release of the site, newest first.
 
+## 1.4 (December 6, 2026)
+
+Email Reminders
+- Admins have a new Email Reminders tab next to Control Center, with three sections: Still Generating, Unread Chats and Not Answered Yet.
+- Each section has a Subject and a Message you can edit. Save keeps your words for all admins until someone edits them again or presses Reset to default.
+- Each section lists who would get the reminder, with their email. A missing or invalid address shows in red with the words No email or (not valid): that person gets no reminder.
+- Open in Outlook starts an email with everyone in Bcc, using the subject and message as they are in the boxes. Copy addresses and Copy message copy them for pasting.
+- The reminder buttons above the Control Center table are gone; they live in the new tab.
+
+Roster
+- Add Node now opens a small form with the name and an optional email address.
+- Paste addresses is now Change/Edit Roster: paste one line per person, a name alone or a name and an address. Known names get their address; a name alone leaves a saved address as it is.
+- Names that are not on the roster yet are listed first, each with a checkbox, so you choose which to add as new Nodes. Lines that could not be used stay in the box with a note saying why.
+- Resetting someone's switching key also clears their email address.
+
+Your switchboard
+- Your email address now shows on your switchboard summary with your nameplate data. Only you and the admins see it.
+
+Behind the scenes
+- Tidying up with no visible change: one shared admin check on the server and simpler code for roster saves and reminder texts.
+
 ## 1.3 (December 5, 2026)
 
 Chat

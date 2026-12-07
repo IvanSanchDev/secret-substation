@@ -1,18 +1,22 @@
 // The admin page: in test mode the demo Nodes panel, then the grid code and energize date, the
-// draw (Energize the grid, Undo draw), two tabs (Roster: add, rename, remove, admins, key resets;
+// draw (Energize the grid, Undo draw), three tabs (Roster: Add Node and Change/Edit Roster, in
+// views/roster-edit.js, then rename, remove, admins, key resets and emails per row;
 // Control Center, in views/control.js: every answer in one table, with each Node's Secret
-// Substation and their packet's status and pickup code), and Close season at the bottom.
+// Substation and their packet's status and pickup code; Email Reminders, in views/reminders.js),
+// and Close season at the bottom.
 import { h, fill, screenBusy, setNote, plural, focusFirst } from '../dom.js';
 import { api } from '../api.js';
 import { messageFor, MESSAGES } from '../messages.js';
 import { makeRunner } from '../runner.js';
-import { cleanName, cleanGridCode, cleanEmail, parseAddressLines, LIMITS, CLOSE_PHRASE, DRAW_MIN } from '../limits.js';
+import { cleanName, cleanGridCode, cleanEmail, LIMITS, CLOSE_PHRASE, DRAW_MIN } from '../limits.js';
 import * as store from '../store.js';
 import { formatWhen } from '../dates.js';
 import { lamp } from './lamp.js';
 import { loadErrorBand } from './band.js';
 import { confirmRow, copyText } from './fields.js';
 import { renderControlCenter } from './control.js';
+import { renderReminders } from './reminders.js';
+import { rosterEditor } from './roster-edit.js';
 
 const RESET_ADMIN_NOTE = MESSAGES.is_admin;
 
@@ -30,12 +34,9 @@ export function renderAdmin({ go, refreshHeader }) {
   // The one roster row being edited, and how: { id, kind }, kind 'rename' or 'email' (its inline
   // form) or 'remove' | 'reset' | 'demote' (its one-step confirm). Opening one closes any other.
   let editing = null;
-  // The Paste addresses box: whether it is open, what is typed in it and its note ({ text, tone }
-  // or null), kept across redraws. The toggle beside Add Node keeps the text; Close clears it.
-  let paste = { open: false, text: '', note: null };
-  let pasteToggle = null;         // the "Paste addresses" button of the current page
   const rowNotes = new Map();     // person id -> { text, tone }, beside the Roster's actions
   const controlNotes = new Map(); // person id -> { text, tone }, beside the Control Center's actions
+  const reminderDrafts = new Map(); // reminder key -> { subject, body } typed and not saved yet (this visit only)
   let drawConfirm = null;         // 'energize' | 'undo' while its one-step confirm shows
   let tab = 'control';            // the open tab; kept across this page's redraws, not across visits
   const notes = new Map();        // 'demo' | 'draw' | 'close' -> { text, tone }, kept across redraws
@@ -177,43 +178,6 @@ export function renderAdmin({ go, refreshHeader }) {
 
   // ---------- roster ----------
 
-  function addForm() {
-    const input = h('input', {
-      id: 'a-add', type: 'text', autocomplete: 'off', maxlength: LIMITS.nameMax + 20,
-      placeholder: 'Name of a new Node', 'aria-label': 'Name of a new Node', 'aria-describedby': 'a-add-note',
-    });
-    // After the draw a new name can still be added, but it is not in the draw: say so beside the button.
-    const idle = data.phase === 'drawn' ? 'A new name can sign up and be wired in.' : '';
-    const note = h('span', { id: 'a-add-note', class: 'note', 'aria-live': 'polite' }, idle);
-    const button = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Add Node');
-    pasteToggle = h('button', {
-      type: 'button', class: 'btn', 'aria-expanded': paste.open ? 'true' : 'false', 'aria-controls': 'a-paste-box',
-      onclick: () => {
-        paste.open = !paste.open;
-        drawPaste();
-        if (paste.open) focusFirst(pasteWrap, '#a-paste');
-      },
-    }, 'Paste addresses');
-    const noteSet = (text, tone) => setNote(note, text || idle, text ? tone : undefined);
-    input.addEventListener('input', () => noteSet(''));
-    const form = h('form', { class: 'add-form', novalidate: true, onsubmit: async (event) => {
-      event.preventDefault();
-      const clean = cleanName(input.value);
-      if (!clean.ok) { noteSet(clean.error, 'error'); input.focus(); return; }
-      const res = await run(button, () => api.post('/api/admin/people', { name: clean.value }), {
-        label: 'Adding...', onError: rosterError((err) => { noteSet(messageFor(err), 'error'); input.focus(); }),
-      });
-      if (!res.ok) return;
-      const created = res.value;
-      if (!(await refresh())) return;
-      rowNotes.set(created.id, { text: 'Added. They set their own switching key when they first sign in.', tone: 'ok' });
-      drawRoster();
-      const fresh = focusFirst(document, '#a-add');
-      if (fresh) fresh.value = '';
-    } }, input, button, pasteToggle, note);
-    return form;
-  }
-
   // Reloads the people and redraws the band, the draw, roster and Control Center (not the
   // settings, so their notes stay; the open tab stays too). When the phase changed (energized,
   // undone, closed) the whole page redraws and the draw, Close season and row notes go (they
@@ -234,71 +198,19 @@ export function renderAdmin({ go, refreshHeader }) {
     drawDraw();
     drawRoster();
     drawAnswers();
+    drawReminders();
     return true;
   }
 
   const rosterWrap = h('div', { class: 'roster-wrap' });
-  const pasteWrap = h('div', { class: 'paste-wrap' });
-
-  // The "Paste addresses" box: one line per person (Name, address; or two Excel columns). It opens
-  // from the button beside Add Node. The note beside Save says how many saved and lists the lines
-  // that matched no one or failed the check; those lines stay in the box to fix and send again.
-  function drawPaste() {
-    if (pasteToggle) pasteToggle.setAttribute('aria-expanded', paste.open ? 'true' : 'false');
-    if (!paste.open) {
-      fill(pasteWrap);
-      return;
-    }
-    const area = h('textarea', {
-      id: 'a-paste', rows: 6, autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'a-paste-note',
-      placeholder: 'One line per person: Name, address',
-    });
-    area.value = paste.text;
-    const note = h('span', { id: 'a-paste-note', class: 'note', 'aria-live': 'polite' });
-    const showNote = (text, tone) => {
-      paste.note = text ? { text, tone } : null;
-      setNote(note, text, tone);
-    };
-    if (paste.note) setNote(note, paste.note.text, paste.note.tone);
-    area.addEventListener('input', () => {
-      paste.text = area.value;
-      if (paste.note) showNote('');
-    });
-    const save = h('button', { type: 'button', class: 'btn btn-primary' }, 'Save');
-    const close = h('button', { type: 'button', class: 'btn', onclick: () => {
-      paste = { open: false, text: '', note: null };
-      drawPaste();
-    } }, 'Close');
-    save.addEventListener('click', async () => {
-      const entries = parseAddressLines(area.value);
-      const problem = !entries.length ? 'Paste at least one line first.'
-        : entries.length > LIMITS.pasteLines ? `At most ${LIMITS.pasteLines} lines at a time.`
-        : entries.some((e) => [e.line, e.name, e.email].some((x) => x.length > LIMITS.pasteLineMax))
-          ? `A line is longer than ${LIMITS.pasteLineMax} characters. Shorten or remove it.` : null;
-      if (problem) {
-        showNote(problem, 'error');
-        area.focus();
-        return;
-      }
-      const res = await run(save, () => api.post('/api/admin/emails', { entries }), {
-        label: 'Saving...', onError: (err) => showNote(messageFor(err), 'error'),
-      });
-      if (!res.ok) return;
-      const { saved, unmatched, invalid } = res.value;
-      const parts = [`${Number(saved) || 0} saved.`];
-      // A tab (two pasted columns) reads as a comma in the note.
-      const shown = (lines) => lines.map((l) => l.replace(/\s*\t\s*/g, ', ')).join('; ');
-      if (unmatched.length) parts.push(`No one on the roster: ${shown(unmatched)}.`);
-      if (invalid.length) parts.push(`Not an address: ${shown(invalid)}.`);
-      const keep = new Set([...unmatched, ...invalid]);
-      paste.text = entries.filter((e) => keep.has(e.line)).map((e) => e.line).join('\n');
-      paste.note = { text: parts.join(' '), tone: keep.size ? 'caution' : 'ok' };
-      if (await refresh()) drawPaste();
-    });
-    fill(pasteWrap, h('div', { class: 'paste-box', id: 'a-paste-box' },
-      area,
-      h('div', { class: 'action-row' }, save, close, note)));
-  }
+  // Add Node and Change/Edit Roster, above the table (views/roster-edit.js).
+  const editor = rosterEditor({
+    getData: () => data,
+    run,
+    refresh,
+    rosterError,
+    onAdded: (person, note) => { setRowNote(person.id, note, 'ok'); drawRoster(); },
+  });
   const controlWrap = h('div');
 
   function setRowNote(id, text, tone) {
@@ -387,7 +299,7 @@ export function renderAdmin({ go, refreshHeader }) {
         remove: isMe(p)
           ? `Remove yourself, ${p.name}? You will be signed out and your entries deleted.`
           : `Remove ${p.name}? Their entries are deleted too.`,
-        reset: `Reset the key for ${p.name}? They choose a new one at sign-in.`,
+        reset: `Reset the key for ${p.name}? They choose a new one at sign-in, and their email address is cleared.`,
         demote: `Take admin rights away from yourself? You will leave this page.`,
       }[kind];
       const yes = h('button', { type: 'button', class: `btn btn-small ${kind === 'reset' ? 'btn-primary' : 'btn-danger'}` },
@@ -423,7 +335,7 @@ export function renderAdmin({ go, refreshHeader }) {
           return;
         }
         if (await refresh()) {
-          setRowNote(p.id, kind === 'reset' ? 'Key reset.' : '', 'ok');
+          setRowNote(p.id, kind === 'reset' ? 'Key and email reset.' : '', 'ok');
           if (kind === 'remove') rowNotes.delete(p.id);
           drawRoster();
         }
@@ -521,6 +433,15 @@ export function renderAdmin({ go, refreshHeader }) {
       refresh,
       rowNotes: controlNotes,
     }));
+  }
+
+  // ---------- Email Reminders ----------
+
+  // The tab is in views/reminders.js; its unsaved typing is kept here, so it holds across this
+  // page's redraws (another admin action, a refresh) until saved, reset or the page is left.
+  const remindersWrap = h('div');
+  function drawReminders() {
+    fill(remindersWrap, renderReminders({ data, drafts: reminderDrafts, run }));
   }
 
   // ---------- the draw ----------
@@ -719,13 +640,14 @@ export function renderAdmin({ go, refreshHeader }) {
       h('div', { class: 'inline-row' }, input, button, note));
   }
 
-  // ---------- tabs: Roster and Control Center ----------
+  // ---------- tabs: Roster, Control Center and Email Reminders ----------
 
-  // Two tabs; the selected one's table shows below and the other's is hidden. Arrow keys, Home
+  // Three tabs; the selected one's panel shows below and the others are hidden. Arrow keys, Home
   // and End move between them (and select), as in a standard tab list.
   const TABS = [
     { key: 'roster', label: 'Roster', id: 'tab-roster', panel: 'panel-roster' },
     { key: 'control', label: 'Control Center', id: 'tab-control', panel: 'panel-control' },
+    { key: 'reminders', label: 'Email Reminders', id: 'tab-reminders', panel: 'panel-reminders' },
   ];
 
   function tabsSection() {
@@ -738,8 +660,9 @@ export function renderAdmin({ go, refreshHeader }) {
       }, t.label);
     });
     const panels = {
-      roster: [addForm(), pasteWrap, rosterWrap],
+      roster: [editor.row(), editor.addWrap, editor.editWrap, rosterWrap],
       control: [controlWrap],
+      reminders: [remindersWrap],
     };
     const panelEls = TABS.map((t) => h('div', {
       id: t.panel, role: 'tabpanel', 'aria-labelledby': t.id, class: 'admin-tab-panel',
@@ -803,9 +726,10 @@ export function renderAdmin({ go, refreshHeader }) {
       closeSection());
     drawDemo();
     drawDraw();
-    drawPaste();
+    editor.draw();
     drawRoster();
     drawAnswers();
+    drawReminders();
   }
 
   async function load() {

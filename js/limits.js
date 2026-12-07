@@ -17,12 +17,19 @@ export const LIMITS = {
   // The most read marks one POST /api/chat/read may carry (the site sends them in chunks of this).
   chatReadsMax: 20,
   body: 8192,
-  // The most bytes one pasted list of addresses may carry (200 lines, each sent as line, name and address).
-  pasteBody: 262144,
+  // The most bytes one pasted list of addresses may carry: 200 lines, each sent as the line, the name
+  // and the address (up to pasteLineMax characters each), with room for multi-byte text.
+  pasteBody: 524288,
   // At most this many lines in one paste, each (as the line, the name and the address) this long.
   pasteLines: 200,
   pasteLineMax: 400,
+  // A saved reminder text (admin Email Reminders tab): its subject and its message.
+  reminderSubjectMax: 150,
+  reminderBodyMax: 1000,
 };
+
+// The reminder texts an admin can save, one per kind of reminder.
+export const REMINDER_KEYS = ['generating', 'unread', 'notAnswered'];
 
 // A packet's status keys, in the order a packet moves through them. The keys stay as stored;
 // the words are in status.js ("energized" reads Received).
@@ -170,6 +177,24 @@ export function parseAddressLines(text) {
 export function cleanChat(raw) {
   return cleanText(raw, 1, LIMITS.chatMax, 'Write a message first.',
     `Keep the message to ${LIMITS.chatMax} characters or fewer.`);
+}
+
+// A saved reminder text. The subject: runs of whitespace (line breaks included) become one space.
+// The message: line breaks become \n, the ends are trimmed, inner line breaks stay.
+// Answers { ok: true, value: { subject, body } } or { ok: false, errors: { subject?, body? } }.
+export function cleanReminder(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const subject = cleanText(typeof r.subject === 'string' ? r.subject.replace(/\s+/g, ' ') : '', 1,
+    LIMITS.reminderSubjectMax, 'Write a subject first.',
+    `Keep the subject to ${LIMITS.reminderSubjectMax} characters or fewer.`);
+  const body = cleanText(typeof r.body === 'string' ? r.body.replace(/\r\n|\r/g, '\n') : '', 1,
+    LIMITS.reminderBodyMax, 'Write a message first.',
+    `Keep the message to ${LIMITS.reminderBodyMax} characters or fewer.`);
+  const errors = {};
+  if (!subject.ok) errors.subject = subject.error;
+  if (!body.ok) errors.body = body.error;
+  if (Object.keys(errors).length) return { ok: false, errors };
+  return { ok: true, value: { subject: subject.value, body: body.value } };
 }
 
 // A packet change from the Santa. Every field is optional; only the ones given are returned.
