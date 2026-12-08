@@ -232,14 +232,46 @@ export function renderCovering(me, { onChange = () => {}, run = makeRunner(), no
 // The Node can confirm once the packet has shipped (In Transmission or Delivered).
 const CAN_CONFIRM = ['transmission', 'delivered'];
 
+// The line after a loop change gave the Node a new Santa, with its OK and the note for a refused
+// OK, as three siblings to sit in a row (the Switchboard's heading row and the Chat tab's Node box).
+// Only the date: the Node is never told who the new Santa is. `onOk(view)` gets the view the Worker
+// returns once OK went through. Null while there is nothing to show.
+export function changedLine(changedAt, { run, onOk }) {
+  const changed = formatShortDate(changedAt);
+  if (!changed) return null;
+  const note = h('span', { class: 'note', 'aria-live': 'polite' });
+  const ok = h('button', { type: 'button', class: 'btn btn-small' }, 'OK');
+  ok.addEventListener('click', async () => {
+    const res = await run(ok, () => api.post('/api/me/santa-changed/ok'), { label: 'Saving...', note });
+    if (res.ok) onOk(res.value);
+  });
+  return [h('span', { class: 'note caution' }, `Your Secret Substation changed on ${changed}. Your chat starts fresh.`), ok, note];
+}
+
 export function renderReceiving(me, { onChange = () => {}, run = makeRunner() } = {}) {
   let receiving = me.receiving;
   let confirming = false;
   const statusNote = h('span', { class: 'note', 'aria-live': 'polite' });
   const content = h('div', { class: 'half-content' });
-  const root = h('section', { class: 'half half-receiving', 'aria-labelledby': 'receiving-title' },
-    h('h2', { class: 'half-title', id: 'receiving-title' }, 'Your energy packet'),
-    content);
+  // The heading row: after Wire in, Take out or Switch changed the Santa, the line and its OK
+  // sit beside the heading (never on their own line), with the date only: the Node is never told
+  // who the new Santa is. OK clears the line for this Node alone.
+  const head = h('div', { class: 'heading-row' });
+  function drawHead() {
+    fill(head,
+      h('h2', { class: 'half-title', id: 'receiving-title' }, 'Your energy packet'),
+      changedLine(receiving.santaChangedAt, {
+        run,
+        onOk: (value) => {
+          onChange(value);
+          if (!value || !value.receiving) return;
+          receiving = value.receiving;
+          drawHead();
+          draw();
+        },
+      }));
+  }
+  const root = h('section', { class: 'half half-receiving', 'aria-labelledby': 'receiving-title' }, head, content);
 
   function confirmReceived() {
     if (!confirming) {
@@ -286,6 +318,7 @@ export function renderReceiving(me, { onChange = () => {}, run = makeRunner() } 
       CAN_CONFIRM.includes(status) && h('div', { class: 'pickup-row' }, confirmReceived()));
   }
 
+  drawHead();
   draw();
   return root;
 }

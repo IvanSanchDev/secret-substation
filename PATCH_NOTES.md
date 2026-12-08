@@ -2,6 +2,27 @@
 
 What changed in each release of the site, newest first.
 
+## 1.5 (December 8, 2026)
+
+Switch in the Control Center
+- Admins can give a Node a new Secret Substation: press Switch on that Node's row and pick the new Substation from the list.
+- The draw stays one loop, so a switch always changes exactly three pairs, the fewest possible. Before anything changes, a window shows the three changes as a table: Node, Old Substation, New Substation.
+- Switch shows on a Node's row while that Node's own packet is Generating and no admin covers it. If a packet in the switch has already shipped or is covered, the window says why and nothing changes.
+
+Confirm windows
+- Every Control Center confirm (Wire in, Take out, Take over, Hand back and Switch) now opens in a window in the middle of the screen instead of the narrow Actions column. If an action is refused, the reason shows in the window.
+
+When your Secret Substation changes
+- When a Node gets a new Secret Substation (through Switch, Take out or Wire in), their chat with their Substation starts fresh and they see "Your Secret Substation changed" on their switchboard and on the Chat tab until they press OK. They never see who the new Substation is.
+- The Take out and Wire in confirms now say that this Node's chat is cleared and that they are told.
+
+Test site
+- Demo Nodes are named without "(demo)".
+
+Behind the scenes
+- Editing a person checks that you are still an admin at the moment the change is saved.
+- One new database column for the changed line; nothing existing changes.
+
 ## 1.4 (December 6, 2026)
 
 Email Reminders

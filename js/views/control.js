@@ -4,8 +4,10 @@
 // which the CSS shows as a dash. Above the table, "Show" filters by status, and a "Sort by
 // status" toggle beside it sorts by status, as the Status header does on a computer (on phones
 // the card layout hides the header, so the toggle is the way there).
-// After the draw the last column, Actions, changes the loop: Wire in, Take out, Take over and
-// Hand back, each through a one-step confirm in its cell, with the result noted beside the row.
+// After the draw the last column, Actions, changes the loop: Wire in, Take out, Take over, Switch
+// and Hand back, each through a confirm in a window in the middle of the screen (Switch, on a
+// Node's row, first asks there for the Node's new Substation, then confirms), with the result
+// noted beside the row.
 import { h, fill, setNote, focusFirst } from '../dom.js';
 import { api } from '../api.js';
 import { messageFor } from '../messages.js';
@@ -13,24 +15,26 @@ import { statusLabel, statusLamp } from '../status.js';
 import { formatNumericDate } from '../dates.js';
 import { SHOW_OPTIONS, controlRows, isWaiting } from '../control.js';
 import { lamp } from './lamp.js';
-import { confirmRow } from './fields.js';
+import { byName } from '../names.js';
 
 // The row notes key for a note about the whole table (a person id is never this string).
 const TABLE_NOTE = 'table';
 
-// The four loop changes, keyed by their Worker route: the button, the confirm (Claude's call on
+// The five loop changes, keyed by their Worker route: the button, the confirm (Claude's call on
 // the words), the busy label and the row note after a 200.
 const ACTIONS = {
   'wire-in': {
     button: 'Wire in',
-    question: (name) => `Wire ${name} into the loop? A random Santa who has not shipped gives to them, and they give to that Santa's Node.`,
+    question: (name) => `Wire ${name} into the loop? A random Santa who has not shipped gives to them, and they give to that Santa's Node. That Node's chat is cleared and they see that their Secret Substation changed.`,
     yes: 'Yes, wire in',
     busy: 'Wiring in...',
     done: 'Wired in.',
   },
   'take-out': {
     button: 'Take out',
-    question: (name) => `Take ${name} out of the loop? Their Santa gives to their Node instead, and their answer becomes No.`,
+    // Taking X out turns "W to X, X to Y" into "W to Y", so it is Y (X's Node) whose chat is
+    // cleared and who sees the change; `node` is that row, null when a cover hides it.
+    question: (name, node) => `Take ${name} out of the loop? Their Santa gives to their Node instead, and their answer becomes No. ${node ? node.name : 'Their Node'}'s chat is cleared and they see that their Secret Substation changed.`,
     yes: 'Yes, take out',
     busy: 'Taking out...',
     done: 'Taken out. Their answer is now No.',
@@ -42,6 +46,15 @@ const ACTIONS = {
     busy: 'Taking over...',
     done: 'You now cover this Node. It is on your switchboard.',
   },
+  // The Switch asks for the Node's new Substation first (a select), then shows the Worker's
+  // preview as a table of the three changes (Node, Old Substation, New Substation) above `question`.
+  switch: {
+    button: 'Switch',
+    question: () => "Their Substations' reveals are cleared, and these Nodes get a fresh chat and see that their Secret Substation changed.",
+    yes: 'Yes, switch',
+    busy: 'Switching...',
+    done: 'Switched.',
+  },
   'hand-back': {
     button: 'Hand back',
     question: (name) => `Hand ${name} back to their Secret Substation? They reveal the Node again, and your pickup code and notes stay with the packet.`,
@@ -50,6 +63,10 @@ const ACTIONS = {
     done: 'Handed back.',
   },
 };
+
+// A Switch refused as `shipped` says so in words that fit a switch (the shared `shipped` words
+// are for Take out: "Keep them in.").
+const SWITCH_SHIPPED = 'One of these Santas already shipped, so this switch cannot be made.';
 
 const answerCell = (p) => (p.answer === 'yes'
   ? h('span', { class: 'ans ans-yes' }, lamp('on'), 'Yes')
@@ -113,9 +130,11 @@ export function renderControlCenter(data, ctx = {}) {
   const people = Array.isArray(data.people) ? data.people : [];
   const rowNotes = ctx.rowNotes || new Map();
   const myId = String(ctx.myId ?? '');
-  let confirming = null; // { id, kind } while a row's confirm shows (one row at a time)
-  // Closes this row's confirm, and only this row's: another row may have opened its own since.
-  const closeConfirm = (id) => { if (confirming && confirming.id === id) confirming = null; };
+  // While a row's window is open (one at a time): { id, kind, step, santaId, preview }, step 'pick'
+  // for the Switch's picker, else 'confirm' (santaId is the Switch's picked Substation, preview the
+  // Worker's { thirdId, changes } for it).
+  let confirming = null;
+  let win = null; // that window: { dialog, body, id, kind, busy }
   // A note about the whole table (its row is gone), beside Show.
   const tableKept = rowNotes.get(TABLE_NOTE);
   const tableNote = h('span', { id: 'cc-note', class: `note${tableKept ? ` ${tableKept.tone}` : ''}`, 'aria-live': 'polite', tabindex: '-1' },
@@ -124,16 +143,38 @@ export function renderControlCenter(data, ctx = {}) {
   const nameOf = new Map(people.map((q) => [q.id, q.name]));
   const santaName = (p) => (p.santaId == null ? '' : String(nameOf.get(p.santaId) ?? ''));
 
+  // The Node a person sends to: the row whose acting Santa is them and whose packet no admin
+  // covers (a covered packet shows the covering admin as its santaId, not the real Santa).
+  const outgoing = (s) => people.find((q) => q.santaId === s.id && !q.covered);
+  const generating = (q) => Boolean(q && q.receiving && q.receiving.status === 'generating');
+
   // The actions a row offers: none before the draw (nobody is waiting or in a packet then); Wire
   // in for a Yes outside the loop; Take out for a Node in it, but a Node an admin covers only Hand back (Take out
   // would always be refused), else Take over (never on the signed-in admin's own Node or one they already send).
   const actionsOf = (p) => {
     if (isWaiting(p, data.phase)) return ['wire-in'];
     if (!p.inDraw) return [];
+    // Switch is on the Node's row (N): N's own incoming packet must be Generating and covered by
+    // no admin (a covered row offers Hand back only). The Worker picks the third Santa itself.
     if (p.covered) return ['hand-back'];
+    const canSwitch = generating(p);
     const mine = String(p.id) === myId || (p.santaId != null && String(p.santaId) === myId);
-    return mine ? ['take-out'] : ['take-out', 'take-over'];
+    const kinds = mine ? ['take-out'] : ['take-out', 'take-over'];
+    if (canSwitch) kinds.push('switch');
+    return kinds;
   };
+  // The Substations the select offers Node N: everyone in the loop but N and N's current
+  // Substation R, by name (a choice whose move would be refused is still listed; the Worker's
+  // refusal says why).
+  // The Worker's preview as a small table: one row per change, names from the admin state by id.
+  const switchTable = (preview) => h('table', { class: 'cc-switch-table' },
+    h('caption', { class: 'sr-only' }, 'The three changes this switch makes'),
+    h('thead', {}, h('tr', {}, ['Node', 'Old Substation', 'New Substation'].map((label) => h('th', { scope: 'col' }, label)))),
+    h('tbody', {}, preview.changes.map((c) => h('tr', {},
+      [c.nodeId, c.oldSantaId, c.newSantaId].map((id) => h('td', {}, String(nameOf.get(id))))))));
+  // Every id the preview names must be a person this page has; else the page is out of date.
+  const previewNamed = (preview) => preview.changes.every((c) => [c.nodeId, c.oldSantaId, c.newSantaId].every((id) => nameOf.has(id)));
+  const switchChoices = (n) => people.filter((q) => q.inDraw && q.id !== n.id && q.id !== n.santaId).sort(byName);
 
   // After a 200, a stale refusal or a missing name: the note is kept (under the person's id, or
   // TABLE_NOTE when their row is gone) and the page read again, so it shows on the fresh table.
@@ -146,67 +187,187 @@ export function renderControlCenter(data, ctx = {}) {
     focusFirst(doc, `[data-actions="${id}"] button`, `[data-actions="${id}"] .row-note`, '#cc-note');
   }
 
+  // The row's buttons, and its note (a done note, or a refusal kept across a reload). Each button
+  // opens its confirm in the window.
   function actionsCell(p) {
     const kinds = actionsOf(p);
     const kept = rowNotes.get(p.id);
     if (!kinds.length && !kept) return h('td', { 'data-label': 'Actions', class: 'cell-actions cell-empty' });
     const note = h('span', { class: `note row-note${kept ? ` ${kept.tone}` : ''}`, 'aria-live': 'polite', tabindex: '-1' }, kept ? kept.text : '');
-    const td = h('td', { 'data-label': 'Actions', class: 'cell-actions', 'data-actions': p.id });
+    const buttons = kinds.map((kind) => h('button', {
+      type: 'button', class: 'btn btn-small', 'data-kind': kind, onclick: () => openWindow(p, kind),
+    }, ACTIONS[kind].button));
+    return h('td', { 'data-label': 'Actions', class: 'cell-actions', 'data-actions': p.id },
+      h('div', { class: 'row-actions' }, buttons, note));
+  }
 
-    if (confirming && confirming.id === p.id) {
-      const kind = confirming.kind;
-      const action = ACTIONS[kind];
-      const yes = h('button', { type: 'button', class: `btn btn-small ${kind === 'take-out' ? 'btn-danger' : 'btn-primary'}` }, action.yes);
-      const cancel = h('button', { type: 'button', class: 'btn btn-small', 'data-k': 'cancel', onclick: () => {
-        closeConfirm(p.id);
-        drawRow(p.id);
-        focusFirst(tbody, `[data-actions="${p.id}"] [data-kind="${kind}"]`);
-      } }, 'Cancel');
-      yes.addEventListener('click', async () => {
-        const res = await ctx.run(yes, () => api.post(`/api/admin/people/${p.id}/${kind}`), {
-          label: action.busy,
-          // A refusal that is not stale: say why beside the row, with no state load. A missing
-          // name (removed by another admin meanwhile) reads the page again first, as the Roster
-          // does, and says so beside the table, since the row is gone.
+  // The window every confirm opens in (v1.5 hands-on: the Actions cell is too narrow to read
+  // them): a native modal dialog in the middle of the screen, so the page behind waits and Tab
+  // stays inside it. Its steel blue band names the action and the Node. Opening it marks the row
+  // and clears the row's and the table's notes; one window at a time.
+  function openWindow(p, kind) {
+    closeWindow();
+    confirming = { id: p.id, kind, step: kind === 'switch' ? 'pick' : 'confirm' };
+    rowNotes.delete(p.id);
+    rowNotes.delete(TABLE_NOTE);
+    setNote(tableNote, '');
+    drawRow(p.id);
+    const body = h('div', { class: 'cc-window-body' });
+    const dialog = h('dialog', { class: 'cc-window', 'aria-labelledby': 'cc-window-title' },
+      h('div', { class: 'band' },
+        h('h2', { id: 'cc-window-title', class: 'cc-window-title' }, `${ACTIONS[kind].button}: ${p.name}`)),
+      body);
+    const here = { dialog, body, id: p.id, kind, busy: false };
+    win = here;
+    // Escape closes it as Cancel does, but not while Yes runs (its answer is on the way).
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      if (win === here && !here.busy) closeWindow();
+    });
+    // The browser may still close it itself (it lets a page hold Escape back only so often).
+    dialog.addEventListener('close', () => { if (win === here) closeWindow(); });
+    center.append(dialog);
+    dialog.showModal();
+    drawWindow(p);
+  }
+
+  // Closes the open window (posting nothing), unmarks its row and puts the focus back on the
+  // button that opened it, else the row's first button or note. A reload after it moves the focus
+  // on to the fresh table (refreshWith).
+  function closeWindow() {
+    const here = win;
+    if (!here) return;
+    win = null;
+    confirming = null;
+    if (here.dialog.open) here.dialog.close();
+    here.dialog.remove();
+    drawRow(here.id);
+    const row = `[data-actions="${here.id}"]`;
+    focusFirst(tbody, `${row} [data-kind="${here.kind}"]`, `${row} button`, `${row} .row-note`);
+  }
+
+  // The window's body for the open step: the Switch's picker (the focus on its select), else the
+  // question with Yes and Cancel (the focus on Cancel). A refusal shows in its note, beside the
+  // buttons, and the window stays open.
+  function drawWindow(p) {
+    const here = win;
+    const { kind, step, santaId } = confirming;
+    const action = ACTIONS[kind];
+    const note = h('span', { class: 'note cc-window-note', 'aria-live': 'polite' });
+    const say = (words) => setNote(note, words, words ? 'error' : null, 'cc-window-note');
+    const cancel = h('button', { type: 'button', class: 'btn', onclick: () => closeWindow() }, 'Cancel');
+
+    if (step === 'pick') {
+      // Switch, step one: which Substation Node N gets. Next stays off until one is chosen.
+      const selectId = `cc-switch-${p.id}`;
+      const choose = h('select', { id: selectId },
+        h('option', { value: '' }, 'Choose a Substation'),
+        switchChoices(p).map((q) => h('option', { value: String(q.id) }, String(q.name))));
+      const next = h('button', { type: 'button', class: 'btn btn-primary', disabled: true }, 'Next');
+      choose.addEventListener('change', () => {
+        next.disabled = !choose.value;
+        say('');
+      });
+      next.addEventListener('click', async () => {
+        const picked = Number(choose.value);
+        if (!picked || here.busy) return;
+        // The Worker picks the third Santa and names the three changes; nothing is written. A
+        // refusal says why here on the picker (another Substation can be picked).
+        here.busy = true;
+        cancel.disabled = true;
+        say('');
+        const res = await ctx.run(next, () => api.post(`/api/admin/people/${picked}/switch`, { nodeId: p.id, preview: true }), {
+          label: 'Checking...',
           onError: (err) => {
-            closeConfirm(p.id);
             if (err.code === 'not_found') {
+              closeWindow();
               rowNotes.delete(p.id);
               return refreshWith(TABLE_NOTE, messageFor(err), 'caution');
             }
-            rowNotes.set(p.id, { text: messageFor(err), tone: 'error' });
-            drawRow(p.id);
-            focusFirst(tbody, `[data-actions="${p.id}"] button`);
+            return say(err.code === 'shipped' ? SWITCH_SHIPPED : messageFor(err));
           },
-          // Stale (the loop or the covers changed meanwhile): the page is read again first.
           onStale: (err) => {
-            closeConfirm(p.id);
+            closeWindow();
             return refreshWith(p.id, messageFor(err), 'error');
           },
         });
-        if (!res.ok) return;
-        closeConfirm(p.id);
-        await refreshWith(p.id, action.done, 'ok');
+        here.busy = false;
+        cancel.disabled = false;
+        if (res.ok && win === here) {
+          const changes = res.value && res.value.changes;
+          if (!Array.isArray(changes) || !changes.length) return say(messageFor({ code: 'switch_busy' }));
+          // A name this page does not have (someone added or wired in meanwhile): read the page again.
+          if (!previewNamed(res.value)) {
+            closeWindow();
+            return refreshWith(p.id, messageFor({ code: 'switch_moved' }), 'error');
+          }
+          confirming = { ...confirming, step: 'confirm', santaId: picked, preview: res.value };
+          drawWindow(p);
+        } else if (res.handled || (res.error && res.error.code === 'not_admin')) {
+          closeWindow();
+        }
       });
-      td.append(confirmRow({ question: action.question(p.name), yes, cancel, note }));
-      return td;
+      here.dialog.removeAttribute('aria-describedby');
+      fill(here.body,
+        h('label', { for: selectId }, `Give ${p.name} a new Substation:`),
+        choose,
+        h('div', { class: 'action-row cc-window-buttons' }, next, cancel, note));
+      choose.focus();
+      return;
     }
 
-    const buttons = kinds.map((kind) => h('button', {
-      type: 'button', class: 'btn btn-small', 'data-kind': kind, onclick: () => {
-        // Opening a confirm closes the one open on another row (only these two rows redraw).
-        const prev = confirming;
-        confirming = { id: p.id, kind };
-        rowNotes.delete(p.id);
-        rowNotes.delete(TABLE_NOTE);
-        setNote(tableNote, '');
-        if (prev && prev.id !== p.id) drawRow(prev.id);
-        drawRow(p.id);
-        focusFirst(tbody, `[data-actions="${p.id}"] [data-k="cancel"]`);
-      },
-    }, ACTIONS[kind].button));
-    td.append(h('div', { class: 'row-actions' }, buttons, note));
-    return td;
+    const { preview } = confirming;
+    const yes = h('button', { type: 'button', class: `btn ${kind === 'take-out' ? 'btn-danger' : 'btn-primary'}` }, action.yes);
+    yes.addEventListener('click', async () => {
+      if (win !== here || here.busy) return;
+      // The Switch posts to the picked Substation's id, with this row's Node and the third
+      // Santa and the changes the preview named; the Worker refuses (switch_moved) if it would now differ.
+      const body = kind === 'switch' ? { nodeId: p.id, thirdId: preview.thirdId, expect: preview.changes } : undefined;
+      const target = kind === 'switch' ? santaId : p.id;
+      here.busy = true;
+      cancel.disabled = true;
+      say('');
+      const res = await ctx.run(yes, () => api.post(`/api/admin/people/${target}/${kind}`, body), {
+        label: action.busy,
+        // A refusal that is not stale: say why in the window, with no state load (beside the
+        // row if the browser closed the window meanwhile). A missing name (removed by another
+        // admin meanwhile) reads the page again first, as the Roster does, and says so beside
+        // the table, since the row is gone.
+        onError: (err) => {
+          if (err.code === 'not_found') {
+            closeWindow();
+            rowNotes.delete(p.id);
+            return refreshWith(TABLE_NOTE, messageFor(err), 'caution');
+          }
+          const words = kind === 'switch' && err.code === 'shipped' ? SWITCH_SHIPPED : messageFor(err);
+          if (win === here) return say(words);
+          rowNotes.set(p.id, { text: words, tone: 'error' });
+          return drawRow(p.id);
+        },
+        // Stale (the loop or the covers changed meanwhile, so the window may be about something
+        // that is no longer so): it closes, the page is read again, and the words show beside the row.
+        onStale: (err) => {
+          closeWindow();
+          return refreshWith(p.id, messageFor(err), 'error');
+        },
+      });
+      here.busy = false;
+      cancel.disabled = false;
+      if (res.ok) {
+        closeWindow();
+        await refreshWith(p.id, action.done, 'ok');
+      } else if (res.handled || (res.error && res.error.code === 'not_admin')) {
+        closeWindow(); // the page has gone (to sign-in, or "Admins only.")
+      } else if (win === here) {
+        cancel.focus(); // the refusal is in the window: Cancel closes it, Yes can be tried again
+      }
+    });
+    here.dialog.setAttribute('aria-describedby', 'cc-window-text');
+    fill(here.body,
+      kind === 'switch' && switchTable(preview),
+      h('p', { id: 'cc-window-text', class: 'cc-window-text' }, action.question(p.name, kind === 'take-out' ? outgoing(p) : null)),
+      h('div', { class: 'action-row cc-window-buttons' }, yes, cancel, note));
+    cancel.focus();
   }
 
   const cellCtx = { data, santaName, actionsCell };
@@ -255,7 +416,9 @@ export function renderControlCenter(data, ctx = {}) {
     tbody);
   drawRows();
 
-  return h('div', { class: 'control-center' },
+  // The window, while open, hangs here (outside the table), so a redraw of the page takes it too.
+  const center = h('div', { class: 'control-center' },
     h('div', { class: 'inline-row cc-tools' }, h('label', { for: 'cc-show' }, 'Show'), select, sortToggle, note, tableNote),
     h('div', { class: 'answers-wrap' }, table));
+  return center;
 }

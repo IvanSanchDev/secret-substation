@@ -12,6 +12,7 @@ import { makeRunner } from '../runner.js';
 import { cleanChat, LIMITS } from '../limits.js';
 import { formatChatTime } from '../dates.js';
 import { loadErrorBand } from './band.js';
+import { changedLine } from './packets.js';
 import { textField, formErrorText, confirmRow } from './fields.js';
 import * as store from '../store.js';
 
@@ -93,6 +94,10 @@ export function renderChat({ note, refreshHeader }) {
   const slots = new Map(); // nodeId -> the element holding that chat's log
   const marked = new Map(); // nodeId -> the newest message id already sent as read
   const shownLogs = new WeakMap(); // a log's element -> what it shows (see showLog)
+  // When this Node last got a new Santa, from /api/me (the chat view does not carry it), read once
+  // when the page opens; null once OK is pressed. A failed read just shows no line.
+  let santaChangedAt = null;
+  const changeRunner = makeRunner({ busy: screenBusy() });
 
   const band = h('div', { class: 'band', 'aria-live': 'polite' });
   const topNote = h('span', { class: 'note', 'aria-live': 'polite' });
@@ -164,6 +169,21 @@ export function renderChat({ note, refreshHeader }) {
     return composers.get(c.nodeId);
   }
 
+  const layoutKey = () => layoutOf(view) + String(santaChangedAt);
+
+  // The line above the Node's box (the one with their Substation), beside the heading's row.
+  function changedRow(c, head) {
+    const line = c.side === 'node' ? changedLine(santaChangedAt, {
+      run: changeRunner,
+      onOk: (value) => {
+        santaChangedAt = value && value.receiving ? value.receiving.santaChangedAt ?? null : null;
+        shownLayout = layoutKey();
+        drawAll();
+      },
+    }) : null;
+    return line ? h('div', { class: 'heading-row' }, head, line) : head;
+  }
+
   function panel(c) {
     const title = c.side === 'node' ? 'Your Secret Substation'
       : c.side === 'cover' ? `Nodes you cover: ${c.nodeName}`
@@ -177,7 +197,7 @@ export function renderChat({ note, refreshHeader }) {
     const slot = h('div', { class: 'chat-scroll', tabindex: '0', role: 'region', 'aria-label': `${title}, messages` });
     slots.set(c.nodeId, slot);
     drawLog(slot, c, true);
-    return h('section', { class: 'half chat-conv' }, head, slot, composer(c));
+    return h('section', { class: 'half chat-conv' }, changedRow(c, head), slot, composer(c));
   }
 
   function drawAll() {
@@ -203,7 +223,7 @@ export function renderChat({ note, refreshHeader }) {
       setNote(topNote, '');
       refreshFailed = false;
     }
-    const layout = layoutOf(view);
+    const layout = layoutKey();
     if (layout !== shownLayout) {
       shownLayout = layout;
       drawAll();
@@ -477,6 +497,22 @@ export function renderChat({ note, refreshHeader }) {
     }
   }
 
+  // Read once: the line is gone after OK, and a new change shows on the next visit.
+  async function loadChanged() {
+    try {
+      const me = await api.get('/api/me');
+      const at = me && me.receiving ? me.receiving.santaChangedAt ?? null : null;
+      if (at === santaChangedAt || !root.isConnected) return;
+      santaChangedAt = at;
+      if (view) {
+        shownLayout = layoutKey();
+        drawAll();
+      }
+    } catch {
+      // No line without it; the chat itself does not depend on it.
+    }
+  }
+
   const refreshAll = () => {
     load();
     loadAdmin();
@@ -499,5 +535,6 @@ export function renderChat({ note, refreshHeader }) {
   document.addEventListener('visibilitychange', onVisible);
 
   refreshAll();
+  loadChanged();
   return root;
 }
