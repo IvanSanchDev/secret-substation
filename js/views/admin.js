@@ -1,22 +1,22 @@
-// The admin page: in test mode the demo Nodes panel, then the grid code and energize date, the
+// The admin page: in test mode the demo Nodes panel, then the grid code, energize date and gift limit, the
 // draw (Energize the grid, Undo draw), three tabs (Roster: Add Node and Change/Edit Roster, in
 // views/roster-edit.js, then rename, remove, admins, key resets and emails per row;
 // Control Center, in views/control.js: every answer in one table, with each Node's Secret
 // Substation and their packet's status and pickup code; Email Reminders, in views/reminders.js),
 // and Close season at the bottom.
-import { h, fill, screenBusy, setNote, plural, focusFirst } from '../dom.js';
-import { api } from '../api.js';
-import { messageFor, MESSAGES } from '../messages.js';
-import { makeRunner } from '../runner.js';
-import { cleanName, cleanGridCode, cleanEmail, LIMITS, CLOSE_PHRASE, DRAW_MIN } from '../limits.js';
-import * as store from '../store.js';
-import { formatWhen } from '../dates.js';
-import { lamp } from './lamp.js';
-import { loadErrorBand } from './band.js';
-import { confirmRow, copyText } from './fields.js';
-import { renderControlCenter } from './control.js';
-import { renderReminders } from './reminders.js';
-import { rosterEditor } from './roster-edit.js';
+import { h, fill, screenBusy, setNote, plural, focusFirst } from '../dom.js?v=1.6';
+import { api } from '../api.js?v=1.6';
+import { messageFor, MESSAGES } from '../messages.js?v=1.6';
+import { makeRunner } from '../runner.js?v=1.6';
+import { cleanName, cleanGridCode, cleanGiftLimit, cleanEmail, LIMITS, CLOSE_PHRASE, DRAW_MIN } from '../limits.js?v=1.6';
+import * as store from '../store.js?v=1.6';
+import { formatWhen } from '../dates.js?v=1.6';
+import { lamp } from './lamp.js?v=1.6';
+import { loadErrorBand } from './band.js?v=1.6';
+import { confirmRow, copyText } from './fields.js?v=1.6';
+import { renderControlCenter } from './control.js?v=1.6';
+import { renderReminders } from './reminders.js?v=1.6';
+import { rosterEditor } from './roster-edit.js?v=1.6';
 
 const RESET_ADMIN_NOTE = MESSAGES.is_admin;
 
@@ -52,6 +52,9 @@ export function renderAdmin({ go, refreshHeader }) {
 
   const myId = () => String(store.get('personId') || '');
   const isMe = (p) => String(p.id) === myId();
+  // The grid's owner (the admin state's ownerId): no one removes their admin or removes them, and
+  // only they rename themselves (the Worker refuses the rest with 409 owner).
+  const isOwner = (p) => data.ownerId != null && String(p.id) === String(data.ownerId);
 
   const CONFIRMS = ['remove', 'reset', 'demote'];
   const isEditing = (id, kind) => Boolean(editing) && editing.id === id && editing.kind === kind;
@@ -167,13 +170,47 @@ export function renderAdmin({ go, refreshHeader }) {
     });
     dateClear.addEventListener('click', () => saveDate(dateClear, null));
 
+    // The gift limit Santas see beside their switchboard's Santa heading and on the board.
+    // Free text ("$25", "$20 to $30"); saving it empty clears it. The field takes a little more
+    // than the limit, so a long paste shows the error rather than being cut short.
+    const giftInput = h('input', {
+      id: 'a-gift', type: 'text', autocomplete: 'off', maxlength: LIMITS.giftLimitMax + 20,
+      'aria-describedby': 'a-gift-note',
+    });
+    giftInput.value = data.giftLimit || '';
+    const giftNote = h('span', { id: 'a-gift-note', class: 'note', 'aria-live': 'polite' });
+    const giftSave = h('button', { type: 'button', class: 'btn btn-primary' }, 'Save limit');
+    const giftNoteSet = (text, tone) => setNote(giftNote, text, tone);
+    giftInput.addEventListener('input', () => giftNoteSet(''));
+
+    giftSave.addEventListener('click', async () => {
+      const clean = cleanGiftLimit(giftInput.value);
+      if (!clean.ok) { giftNoteSet(clean.error, 'error'); giftInput.focus(); return; }
+      if (clean.value === (data.giftLimit ?? null)) {
+        giftNoteSet(clean.value ? 'That is already the gift limit.' : 'There is no gift limit to clear.', 'caution');
+        return;
+      }
+      const res = await run(giftSave, () => api.put('/api/admin/settings', { giftLimit: clean.value }), {
+        label: 'Saving...', onError: (err) => giftNoteSet(messageFor(err), 'error'),
+      });
+      if (!res.ok) return;
+      const { giftLimit } = res.value;
+      data.giftLimit = giftLimit;
+      giftInput.value = giftLimit || '';
+      giftNoteSet(giftLimit ? 'Saved. Santas see it on their switchboard and the board.' : 'Cleared. Santas see no gift limit.', 'ok');
+    });
+
+    // One row on a wide screen (CSS), wrapping one setting per line on a narrow one.
     return h('div', { class: 'settings' },
       h('div', { class: 'setting' },
         h('label', { for: 'a-code' }, 'Grid code'),
         h('div', { class: 'inline-row' }, codeInput, copyBtn, codeSave, codeNote)),
       h('div', { class: 'setting' },
         h('label', { for: 'a-date' }, 'Energize date'),
-        h('div', { class: 'inline-row' }, dateInput, dateSave, dateClear, dateNote)));
+        h('div', { class: 'inline-row' }, dateInput, dateSave, dateClear, dateNote)),
+      h('div', { class: 'setting' },
+        h('label', { for: 'a-gift' }, 'Gift limit'),
+        h('div', { class: 'inline-row' }, giftInput, giftSave, giftNote)));
   }
 
   // ---------- roster ----------
@@ -242,6 +279,7 @@ export function renderAdmin({ go, refreshHeader }) {
     if (!isEditing(p.id, 'rename')) {
       return h('span', { class: 'person-name' }, String(p.name),
         p.isAdmin && h('span', { class: 'badge' }, 'Admin'),
+        isOwner(p) && h('span', { class: 'badge' }, 'Owner'),
         isMe(p) && h('span', { class: 'badge badge-quiet' }, 'You'));
     }
     const input = h('input', { type: 'text', maxlength: LIMITS.nameMax + 20, autocomplete: 'off', 'aria-label': `New name for ${p.name}` });
@@ -372,6 +410,11 @@ export function renderAdmin({ go, refreshHeader }) {
       if (now.inDraw) showInDraw(p.id);
       else askRemove();
     } }, 'Remove');
+    // The owner's row: only the owner renames themselves, and no one removes the owner's admin,
+    // resets their key or removes them, so those controls are left out (Edit email stays).
+    if (isOwner(p) && p.isAdmin) {
+      return h('div', { class: 'row-actions' }, isMe(p) && rename, editEmail, noteEl);
+    }
     return h('div', { class: 'row-actions' }, rename, editEmail, toggleAdmin, reset, remove,
       p.isAdmin && h('span', { id: `reset-hint-${p.id}`, class: 'note row-note' }, RESET_ADMIN_NOTE), noteEl);
   }

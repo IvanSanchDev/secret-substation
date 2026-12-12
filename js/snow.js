@@ -3,7 +3,7 @@
 // through style.setProperty (CSSOM, which the CSP allows), never a style attribute, and the
 // falling is a CSS @keyframes animation. Under prefers-reduced-motion the CSS keeps the
 // flakes still, scattered at their --y height.
-import { h } from './dom.js';
+import { h } from './dom.js?v=1.6';
 
 export const FLAKES_WIDE = 40;
 export const FLAKES_NARROW = 18; // under 600 px wide

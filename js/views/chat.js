@@ -5,16 +5,16 @@
 // as read. An admin also gets "All chats" below: every pair's chat with real names, a box that
 // posts as "Admin (<name>)" and a Remove per message, refreshed by the same tick. From 1100 px
 // wide it sits to the right of the person's own chats (the CSS reads the layout's with-all class).
-import { h, fill, setNote, screenBusy, focusFirst } from '../dom.js';
-import { api } from '../api.js';
-import { MESSAGES, messageFor } from '../messages.js';
-import { makeRunner } from '../runner.js';
-import { cleanChat, LIMITS } from '../limits.js';
-import { formatChatTime } from '../dates.js';
-import { loadErrorBand } from './band.js';
-import { changedLine } from './packets.js';
-import { textField, formErrorText, confirmRow } from './fields.js';
-import * as store from '../store.js';
+import { h, fill, setNote, screenBusy, focusFirst } from '../dom.js?v=1.6';
+import { api } from '../api.js?v=1.6';
+import { MESSAGES, messageFor } from '../messages.js?v=1.6';
+import { makeRunner } from '../runner.js?v=1.6';
+import { cleanChat, LIMITS } from '../limits.js?v=1.6';
+import { formatChatTime } from '../dates.js?v=1.6';
+import { loadErrorBand } from './band.js?v=1.6';
+import { changedLine } from './packets.js?v=1.6';
+import { textField, formErrorText, confirmRow } from './fields.js?v=1.6';
+import * as store from '../store.js?v=1.6';
 
 const REFRESH_MS = 20000;
 const SEND_HINT = 'Enter sends. Shift+Enter adds a line.';
@@ -94,9 +94,8 @@ export function renderChat({ note, refreshHeader }) {
   const slots = new Map(); // nodeId -> the element holding that chat's log
   const marked = new Map(); // nodeId -> the newest message id already sent as read
   const shownLogs = new WeakMap(); // a log's element -> what it shows (see showLog)
-  // When this Node last got a new Santa, from /api/me (the chat view does not carry it), read once
-  // when the page opens; null once OK is pressed. A failed read just shows no line.
-  let santaChangedAt = null;
+  // When this Node last got a new Santa comes with the chat view (view.santaChangedAt), so every
+  // refresh shows or clears the line; OK sets it to null at once from its own answer.
   const changeRunner = makeRunner({ busy: screenBusy() });
 
   const band = h('div', { class: 'band', 'aria-live': 'polite' });
@@ -169,16 +168,23 @@ export function renderChat({ note, refreshHeader }) {
     return composers.get(c.nodeId);
   }
 
-  const layoutKey = () => layoutOf(view) + String(santaChangedAt);
+  const changedAtOf = () => (view && view.santaChangedAt) || null;
+  const layoutKey = () => layoutOf(view) + String(changedAtOf());
 
   // The line above the Node's box (the one with their Substation), beside the heading's row.
   function changedRow(c, head) {
-    const line = c.side === 'node' ? changedLine(santaChangedAt, {
+    const line = c.side === 'node' ? changedLine(changedAtOf(), {
       run: changeRunner,
       onOk: (value) => {
-        santaChangedAt = value && value.receiving ? value.receiving.santaChangedAt ?? null : null;
+        seq += 1; // a load already in flight was read before OK: its answer is dropped, so the line stays gone
+        view = { ...view, santaChangedAt: value && value.receiving ? value.receiving.santaChangedAt ?? null : null };
         shownLayout = layoutKey();
+        // The panels are built again without the line: keep each log where it was scrolled, and
+        // put focus on this Node's log (the OK button it was on is gone).
+        const scrolled = [...slots].map(([id, slot]) => [id, slot.scrollTop]);
         drawAll();
+        for (const [id, top] of scrolled) if (slots.has(id)) slots.get(id).scrollTop = top;
+        if (slots.has(c.nodeId)) slots.get(c.nodeId).focus();
       },
     }) : null;
     return line ? h('div', { class: 'heading-row' }, head, line) : head;
@@ -497,22 +503,6 @@ export function renderChat({ note, refreshHeader }) {
     }
   }
 
-  // Read once: the line is gone after OK, and a new change shows on the next visit.
-  async function loadChanged() {
-    try {
-      const me = await api.get('/api/me');
-      const at = me && me.receiving ? me.receiving.santaChangedAt ?? null : null;
-      if (at === santaChangedAt || !root.isConnected) return;
-      santaChangedAt = at;
-      if (view) {
-        shownLayout = layoutKey();
-        drawAll();
-      }
-    } catch {
-      // No line without it; the chat itself does not depend on it.
-    }
-  }
-
   const refreshAll = () => {
     load();
     loadAdmin();
@@ -535,6 +525,5 @@ export function renderChat({ note, refreshHeader }) {
   document.addEventListener('visibilitychange', onVisible);
 
   refreshAll();
-  loadChanged();
   return root;
 }

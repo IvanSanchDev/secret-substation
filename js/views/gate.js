@@ -1,11 +1,11 @@
 // The grid code gate: asked once per browser before anything else shows.
-import { h, setNote } from '../dom.js';
-import { api } from '../api.js';
-import { messageFor } from '../messages.js';
-import { makeRunner } from '../runner.js';
-import { cleanGridCode, LIMITS } from '../limits.js';
-import * as store from '../store.js';
-import { lamp } from './lamp.js';
+import { h, setNote } from '../dom.js?v=1.6';
+import { api } from '../api.js?v=1.6';
+import { messageFor } from '../messages.js?v=1.6';
+import { makeRunner } from '../runner.js?v=1.6';
+import { cleanGridCode, LIMITS } from '../limits.js?v=1.6';
+import * as store from '../store.js?v=1.6';
+import { lamp } from './lamp.js?v=1.6';
 
 export function renderGate({ note, onConnected }) {
   const input = h('input', {

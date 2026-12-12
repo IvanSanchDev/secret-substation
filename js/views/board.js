@@ -2,13 +2,14 @@
 // draw: each Node in the draw with their energy packet's status lamp, and the totals.
 // Never shows lockers, nameplate data or codes (the Worker never sends them). Santas show only
 // when the Worker sends them, which it does for a signed-in admin alone.
-import { h, fill, plural } from '../dom.js';
-import { api } from '../api.js';
-import * as store from '../store.js';
-import { statusLabel, statusLamp, statusCounts } from '../status.js';
-import { formatDrawDate } from '../dates.js';
-import { lamp } from './lamp.js';
-import { loadErrorBand } from './band.js';
+import { h, fill, plural } from '../dom.js?v=1.6';
+import { plateWords } from '../limits.js?v=1.6';
+import { api } from '../api.js?v=1.6';
+import * as store from '../store.js?v=1.6';
+import { statusLabel, statusLamp, statusCounts } from '../status.js?v=1.6';
+import { formatDrawDate } from '../dates.js?v=1.6';
+import { lamp } from './lamp.js?v=1.6';
+import { loadErrorBand } from './band.js?v=1.6';
 
 // The studio label above the title, as on Pulse Check's start page (shown in capitals by CSS).
 function presents() {
@@ -19,6 +20,9 @@ function presents() {
 
 export function renderBoard() {
   const datePlate = h('span', { class: 'plate', hidden: true });
+  // The first plate: the gift limit an admin set, else the fixed "$25 max" (as before v1.6). Shown
+  // once the board is read, so a grid with a gift limit never shows the $25 first.
+  const limitPlate = h('span', { class: 'plate', hidden: true });
   const band = h('div', { class: 'band board-band', 'aria-live': 'polite' }, h('span', { class: 'band-note' }, 'Reading the grid...'));
   const body = h('div', { class: 'board-body' });
   const legend = h('p', { class: 'board-legend' });
@@ -89,6 +93,10 @@ export function renderBoard() {
   }
 
   function showBoard(data) {
+    const giftLimit = typeof data.giftLimit === 'string' ? data.giftLimit : '';
+    fill(limitPlate, plateWords(giftLimit, { plural: true }));
+    limitPlate.classList.toggle('gift-limit', Boolean(giftLimit));
+    limitPlate.hidden = false;
     if (Array.isArray(data.nodes)) showDrawn(data);
     else showSignup(data);
   }
@@ -106,7 +114,7 @@ export function renderBoard() {
     presents(),
     h('div', { class: 'board-head' },
       h('h1', { id: 'board-title' }, 'Grid status board'),
-      h('span', { class: 'plates' }, h('span', { class: 'plate' }, 'Energy packets rated $25 max'), datePlate)),
+      h('span', { class: 'plates' }, limitPlate, datePlate)),
     h('section', { class: 'panel board-panel', 'aria-labelledby': 'board-title' },
       band,
       body,

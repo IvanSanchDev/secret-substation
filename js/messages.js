@@ -1,7 +1,7 @@
 // Plain words for every error code the Worker sends (and "offline" from api.js), in one place.
 // No DOM here, so Node tests can import it. A text is a string, or a function of the error's data.
-import { DRAW_MIN } from './limits.js';
-import { formatUntil } from './dates.js';
+import { DRAW_MIN } from './limits.js?v=1.6';
+import { formatUntil } from './dates.js?v=1.6';
 
 const GENERIC = 'Something went wrong on the grid. Try again in a moment.';
 
@@ -38,6 +38,7 @@ export const MESSAGES = {
 
   // Admin: roster
   last_admin: 'There must always be at least one admin. Make someone else an admin first.',
+  owner: "That is the grid's owner. Only the owner can change that.",
   is_admin: 'Remove their admin rights first, then reset the key. Make them admin again once they set a new key.',
   duplicate_name: 'Another Node already has that name.',
   in_draw: 'That Node is in the draw, so they cannot be removed while the grid is energized.',

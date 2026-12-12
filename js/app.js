@@ -1,15 +1,15 @@
 // The shell: hash routes, the grid code gate, the header.
-import { setAuthHandlers, api } from './api.js';
-import * as store from './store.js';
-import { renderGate } from './views/gate.js';
-import { renderBoard } from './views/board.js';
-import { renderAbout } from './views/about.js';
-import { renderSignin } from './views/signin.js';
-import { renderMe } from './views/me.js';
-import { renderAdmin } from './views/admin.js';
-import { renderChat } from './views/chat.js';
-import { updateHeader as drawHeader } from './header.js';
-import { startSnow } from './snow.js';
+import { setAuthHandlers, api } from './api.js?v=1.6';
+import * as store from './store.js?v=1.6';
+import { renderGate } from './views/gate.js?v=1.6';
+import { renderBoard } from './views/board.js?v=1.6';
+import { renderAbout } from './views/about.js?v=1.6';
+import { renderSignin } from './views/signin.js?v=1.6';
+import { renderMe } from './views/me.js?v=1.6';
+import { renderAdmin } from './views/admin.js?v=1.6';
+import { renderChat } from './views/chat.js?v=1.6';
+import { updateHeader as drawHeader } from './header.js?v=1.6';
+import { startSnow } from './snow.js?v=1.6';
 
 const view = document.getElementById('view');
 const band = document.querySelector('.top-band');

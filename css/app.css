@@ -259,6 +259,9 @@ main:has(> .admin), main:has(> .about), main:has(> .me) { max-width: none; }
 .band-note { color: var(--band-note); font-style: italic; }
 
 .heading-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+/* An empty note beside a heading (nothing to say yet) leaves no gap in the row. A live region
+   (aria-live) stays in the page, so a screen reader still speaks the text put into it later. */
+.heading-row .note:empty:not([aria-live]) { display: none; }
 
 .lede { color: var(--muted); margin-top: 6px; max-width: 60ch; }
 
@@ -442,6 +445,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
   border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, color-mix(in srgb, var(--screw) 40%, #fff), var(--screw));
 }
+/* The admin's own words (up to 40 characters) may be longer than a phone is wide: they wrap. */
+.plate.gift-limit { white-space: normal; overflow-wrap: anywhere; }
 .plate::before { left: 7px; }
 .plate::after { right: 7px; }
 
@@ -779,7 +784,13 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .admin .section-title.first { margin-top: 20px; }
 
-.settings { display: grid; gap: 14px 24px; }
+/* Grid code, energize date and gift limit side by side on one row on a wide screen; they wrap
+   two to a row on a mid-size one and one per line on a phone (a setting shrinks below its basis). */
+.settings { display: flex; flex-wrap: wrap; gap: 14px 24px; }
+.setting { flex: 1 1 360px; min-width: 0; }
+/* A third of the row is narrower than a whole one: a smaller note basis keeps the notes beside
+   their buttons there (the grid code's note too) instead of on a line of their own. */
+.setting .inline-row .note { flex-basis: 150px; }
 .setting label { margin-bottom: 4px; }
 .inline-row { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
 .inline-row input { flex: 1 1 160px; width: auto; min-width: 0; max-width: 320px; }
@@ -812,6 +823,8 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
 .new-names .action-row { margin-top: 8px; }
 
 .btn-small { min-height: 34px; padding: 0 11px; font-size: 0.9rem; }
+.btn-icon { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; min-height: 34px; padding: 0; }   /* icon-only row buttons: name in the tooltip and aria-label */
+.btn-icon svg { display: block; flex: none; pointer-events: none; }
 .btn-danger { background: var(--lamp-red); border-color: var(--lamp-red); color: #fff; }
 .btn-danger:hover { border-color: var(--text); }
 .btn-danger-line { color: var(--red-text); border-color: var(--red-text); }
@@ -862,7 +875,7 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
   .answers td[data-label="Point of delivery"], .answers td[data-label="Note"] { width: 100px; }
   .answers td[data-label="Address"] { width: 173px; }   /* 115 x 1.5 (v1.3) */
   .answers td[data-label="Updated"] { width: 85px; }
-  .answers td[data-label="Actions"] { width: 126px; }
+  .answers td[data-label="Actions"] { width: 128px; }   /* three icons (34 px each) with their gaps (118 px) and slack; the note wraps under them */
 }
 /* The acting Santa's name, and under it the "Covering" badge at the left, never broken inside its word. */
 .santa-stack { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 3px; }
@@ -902,6 +915,7 @@ th[aria-sort="ascending"] .sort-btn::after { content: " \25B2"; opacity: 1; }
 
 .row-actions, .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .row-actions .row-note, .confirm .row-note { flex: 1 1 100%; line-height: 1.3; }
+.answers .row-actions .row-note { flex: 1 1 7em; }   /* beside the icons when there is room */
 .row-note:empty { display: none; }
 .confirm-text { flex: 1 1 100%; font-weight: 500; line-height: 1.3; }
 .confirm-buttons { display: flex; gap: 8px; flex-wrap: wrap; }

@@ -8,6 +8,8 @@ export const LIMITS = {
   lockerNoteMax: 200,
   gridCodeMin: 4,
   gridCodeMax: 40,
+  // The gift limit an admin sets in Settings (free text such as "$25" or "$20 to $30").
+  giftLimitMax: 40,
   keyMin: 4,
   keyMax: 6,
   pickupCodeMax: 40,
@@ -78,6 +80,26 @@ export function cleanGridCode(code) {
     return { ok: false, value: result.value, error: 'Use letters, digits and keyboard symbols only (no accents or emoji).' };
   }
   return result;
+}
+
+// The gift limit (admin Settings): free text such as "$25" or "$20 to $30", so admins can say it
+// their way. Runs of spaces, tabs and line breaks become one space; empty or null clears it (value null).
+export function cleanGiftLimit(raw) {
+  if (raw === null || raw === undefined) return { ok: true, value: null, error: null };
+  if (typeof raw !== 'string') return { ok: false, value: null, error: 'Enter the gift limit as text, like $25.' };
+  const value = raw.replace(/\s+/g, ' ').trim();
+  if (value === '') return { ok: true, value: null, error: null };
+  if (value.length > LIMITS.giftLimitMax) {
+    return { ok: false, value, error: `Keep the gift limit to ${LIMITS.giftLimitMax} characters or fewer.` };
+  }
+  return { ok: true, value, error: null };
+}
+
+// A plate's words: the gift limit an admin set, else the fixed "$25 max" (as before v1.6), about
+// one packet or, with `plural`, packets in general.
+export function plateWords(giftLimit, { plural = false } = {}) {
+  if (giftLimit) return `Gift limit: ${giftLimit}`;
+  return plural ? 'Energy packets rated $25 max' : 'Energy packet rated $25 max';
 }
 
 const ORDINALS = ['first', 'second', 'third'];

@@ -1,12 +1,12 @@
 // Sign-in and first-time key setup. A name nobody has set up yet asks for a new switching
 // key (twice); a name already set up asks for its key.
-import { h, fill, setNote } from '../dom.js';
-import { api } from '../api.js';
-import { messageFor } from '../messages.js';
-import { makeRunner } from '../runner.js';
-import { isValidKey, LIMITS } from '../limits.js';
-import * as store from '../store.js';
-import { lamp } from './lamp.js';
+import { h, fill, setNote } from '../dom.js?v=1.6';
+import { api } from '../api.js?v=1.6';
+import { messageFor } from '../messages.js?v=1.6';
+import { makeRunner } from '../runner.js?v=1.6';
+import { isValidKey, LIMITS } from '../limits.js?v=1.6';
+import * as store from '../store.js?v=1.6';
+import { lamp } from './lamp.js?v=1.6';
 
 const KEY_RULE = `Use ${LIMITS.keyMin} to ${LIMITS.keyMax} digits for the switching key.`;
 

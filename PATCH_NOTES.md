@@ -2,6 +2,29 @@
 
 What changed in each release of the site, newest first.
 
+## 1.6 (December 12, 2026)
+
+Grid owner
+- Ivan Sanchez is the grid's owner, above the other admins. No one can remove his admin rights or remove him from the roster, and other admins cannot rename him or reset his key.
+- The Roster shows an "Owner" badge beside his name, and the controls that would change his access are not offered on his row.
+
+Gift limit
+- Admins can set a gift limit in the Settings section, on the same row as the grid code and energize date.
+- When a limit is set, it replaces the fixed "$25 max" on the Home board, the switchboard and the sign-up pages. With no limit set, everything says $25 as before.
+
+Control Center
+- The row buttons are icons (plug, crossed plug, hand, two arrows, undo arrow), with the action's name when you hover or use a screen reader.
+- After a Switch, all three changed rows say "Switched.", not only the row you started from.
+- A Switch refused because an admin covers one of its packets now says so in the window, without reloading the page.
+
+Chat
+- The "Your Secret Substation changed" line on the Chat tab shows right away when the page opens.
+
+Behind the scenes
+- Switch, Wire in and Take out check that you are still an admin at the moment the change is saved, and two changes landing in the same instant can no longer mix up each other's steps.
+- Each release now makes browsers load the new version of the site's files instead of an old saved copy.
+- No database changes.
+
 ## 1.5 (December 8, 2026)
 
 Switch in the Control Center

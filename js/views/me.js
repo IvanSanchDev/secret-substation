@@ -1,17 +1,17 @@
 // Your switchboard: answer Yes or No, enter nameplate data and a point of delivery, review it.
 // After the draw: the Santa half and the Node half (views/packets.js), and your entries.
-import { h, fill, setNote } from '../dom.js';
-import { api } from '../api.js';
-import { MESSAGES } from '../messages.js';
-import { makeRunner } from '../runner.js';
-import { cleanSignup, LIMITS } from '../limits.js';
-import * as store from '../store.js';
-import { formatDrawDate } from '../dates.js';
-import { lamp } from './lamp.js';
-import { loadErrorBand } from './band.js';
-import { textField, markErrors, formErrorText } from './fields.js';
-import { lockerMapUrl, lockerSearchUrl } from '../lockermap.js';
-import { renderSending, renderReceiving, renderCovering } from './packets.js';
+import { h, fill, setNote } from '../dom.js?v=1.6';
+import { api } from '../api.js?v=1.6';
+import { MESSAGES } from '../messages.js?v=1.6';
+import { makeRunner } from '../runner.js?v=1.6';
+import { cleanSignup, LIMITS, plateWords } from '../limits.js?v=1.6';
+import * as store from '../store.js?v=1.6';
+import { formatDrawDate } from '../dates.js?v=1.6';
+import { lamp } from './lamp.js?v=1.6';
+import { loadErrorBand } from './band.js?v=1.6';
+import { textField, markErrors, formErrorText } from './fields.js?v=1.6';
+import { lockerMapUrl, lockerSearchUrl } from '../lockermap.js?v=1.6';
+import { renderSending, renderReceiving, renderCovering } from './packets.js?v=1.6';
 
 const FACT_LABELS = ['Fun fact or something you like', 'Another fun fact or favorite', 'One more: a hobby, a treat, a wish'];
 
@@ -99,6 +99,12 @@ export function renderMe({ go, refreshHeader }) {
       : null;
   }
 
+  // How much a packet may cost, for the sign-up texts: the gift limit an admin set (from
+  // /api/me), else the fixed "$25 max" (as before v1.6).
+  function packetLimit() {
+    return me.giftLimit ? `within the gift limit of ${me.giftLimit}` : 'rated $25 max';
+  }
+
   function heading(text, extra) {
     return h('div', { class: 'heading-row' }, h('h1', { id: 'me-title' }, text), extra);
   }
@@ -108,7 +114,7 @@ export function renderMe({ go, refreshHeader }) {
   function drawPrompt() {
     fill(body,
       heading('Join the Secret Substation exchange?'),
-      h('p', { class: 'lede' }, 'Say yes and you give a few nameplate data entries and a point of delivery. Your Secret Substation will send you an energy packet rated $25 max.',
+      h('p', { class: 'lede' }, `Say yes and you give a few nameplate data entries and a point of delivery. Your Secret Substation will send you an energy packet ${packetLimit()}.`,
         energized() && ' The grid is already energized. Say Yes and an admin can wire you in.'),
       h('div', { class: 'action-row' },
         h('button', { type: 'button', class: 'btn btn-primary', onclick: () => { screen = 'form'; draw(); } }, 'Yes'),
@@ -159,7 +165,8 @@ export function renderMe({ go, refreshHeader }) {
   function drawSummary() {
     const when = formatDrawDate(me.drawDate);
     fill(body,
-      heading('You are on the exchange', h('span', { class: 'plate' }, 'Energy packets rated $25 max')),
+      heading('You are on the exchange',
+        h('span', { class: `plate${me.giftLimit ? ' gift-limit' : ''}` }, plateWords(me.giftLimit, { plural: true }))),
       h('p', { class: 'connected' }, lamp('on'), energized()
         ? "You're connected. The grid is already energized, so an admin will wire you in."
         : `You're connected. The grid energizes ${when ? `on ${when}` : 'soon'}.`),
@@ -285,7 +292,7 @@ export function renderMe({ go, refreshHeader }) {
     const cancelTo = homeScreen();
     fill(body,
       heading('Your nameplate data'),
-      h('p', { class: 'lede' }, 'Three short things your Secret Substation can use to pick your energy packet, rated $25 max.',
+      h('p', { class: 'lede' }, `Three short things your Secret Substation can use to pick your energy packet, ${packetLimit()}.`,
         inDraw(me) && ' Your Secret Substation sees any change, marked with its date.'),
       h('form', { class: 'me-form', onsubmit: submit, novalidate: true },
         h('div', { class: 'fieldset' }, nameplateFields),
@@ -294,7 +301,8 @@ export function renderMe({ go, refreshHeader }) {
           h('div', { class: 'fieldset' }, lockerFields),
           h('div', { class: 'locker-side' },
             h('aside', { class: 'reminder' },
-              'Your Secret Substation, picked at random from the group, and the admins will see this locker. Packets are rated $25 max.'),
+              'Your Secret Substation, picked at random from the group, and the admins will see this locker. ',
+              me.giftLimit ? `The gift limit is ${me.giftLimit}.` : 'Packets are rated $25 max.'),
             finder)),
         h('div', { class: 'action-row' },
           save,
