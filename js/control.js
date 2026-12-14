@@ -1,9 +1,9 @@
 // The Control Center's view choices, with no DOM (so Node tests import it): the Show options
 // and the order and filter of its rows. The admin page keeps the choice across its redraws, not
 // across visits (Claude's call: no saving).
-import { PACKET_STATUSES } from './limits.js?v=1.6';
-import { statusLabel } from './status.js?v=1.6';
-import { byName } from './names.js?v=1.6';
+import { PACKET_STATUSES } from './limits.js?v=1.7';
+import { statusLabel } from './status.js?v=1.7';
+import { byName } from './names.js?v=1.7';
 
 const statusOf = (person) => (person && person.receiving ? person.receiving.status : null);
 

@@ -1,8 +1,8 @@
 // Shared form pieces: a labelled text field with its counter and error note, marking a form's
 // field errors and the words for a failed save, and the one-step confirm row (a question, Yes
 // and Cancel, and a note).
-import { h, fill, setNote } from '../dom.js?v=1.6';
-import { messageFor } from '../messages.js?v=1.6';
+import { h, fill, setNote } from '../dom.js?v=1.7';
+import { messageFor } from '../messages.js?v=1.7';
 
 // A labelled text field. Beside the label sits its note (id `${id}-note`): the counter, shown
 // from 80% of `max` and marked "over" past it, then the field's error. Typing clears the error.

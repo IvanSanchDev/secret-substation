@@ -2,7 +2,7 @@
 // tests can import it. Each list becomes one mailto link (recipients in BCC) the admin sends from
 // their own mail app; the app sends nothing. The wording never names a Node or a Santa.
 
-import { PACKET_STATUSES, REMINDER_KEYS, cleanEmail } from './limits.js?v=1.6';
+import { PACKET_STATUSES, REMINDER_KEYS, cleanEmail } from './limits.js?v=1.7';
 
 const GENERATING = PACKET_STATUSES[0]; // the first status: a packet not yet shipped
 

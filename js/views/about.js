@@ -1,8 +1,8 @@
 // The About screen: version, developer, and the patch notes from PATCH_NOTES.md.
 // It calls no API, so it shows with or without a grid code, signed in or not.
-import { h, fill } from '../dom.js?v=1.6';
-import { VERSION } from '../version.js?v=1.6';
-import { parsePatchNotes } from '../patchnotes.js?v=1.6';
+import { h, fill } from '../dom.js?v=1.7';
+import { VERSION } from '../version.js?v=1.7';
+import { parsePatchNotes } from '../patchnotes.js?v=1.7';
 
 function renderNotes(sections) {
   if (!sections.length) return h('p', { class: 'note' }, 'No patch notes yet.');

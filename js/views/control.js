@@ -7,22 +7,23 @@
 // After the draw the last column, Actions, changes the loop: Wire in, Take out, Take over, Switch
 // and Hand back, each through a confirm in a window in the middle of the screen (Switch, on a
 // Node's row, first asks there for the Node's new Substation, then confirms), with the result
-// noted beside the row.
-import { h, fill, setNote, focusFirst } from '../dom.js?v=1.6';
-import { api } from '../api.js?v=1.6';
-import { messageFor } from '../messages.js?v=1.6';
-import { statusLabel, statusLamp } from '../status.js?v=1.6';
-import { formatNumericDate } from '../dates.js?v=1.6';
-import { SHOW_OPTIONS, controlRows, isWaiting } from '../control.js?v=1.6';
-import { lamp } from './lamp.js?v=1.6';
-import { byName } from '../names.js?v=1.6';
-import { actionIcon } from '../icons.js?v=1.6';
+// noted beside the row (a Switch's result shows as the "Switched" badges instead).
+import { h, fill, setNote, focusFirst } from '../dom.js?v=1.7';
+import { api } from '../api.js?v=1.7';
+import { messageFor } from '../messages.js?v=1.7';
+import { statusLabel, statusLamp } from '../status.js?v=1.7';
+import { formatNumericDate } from '../dates.js?v=1.7';
+import { SHOW_OPTIONS, controlRows, isWaiting } from '../control.js?v=1.7';
+import { lamp } from './lamp.js?v=1.7';
+import { byName } from '../names.js?v=1.7';
+import { actionIcon } from '../icons.js?v=1.7';
 
 // The row notes key for a note about the whole table (a person id is never this string).
 const TABLE_NOTE = 'table';
 
 // The five loop changes, keyed by their Worker route: the button, the confirm (Claude's call on
-// the words), the busy label and the row note after a 200.
+// the words), the busy label and the row note after a 200 (none for a Switch: v1.7 shows the
+// "Switched" badge on the changed rows instead).
 const ACTIONS = {
   'wire-in': {
     button: 'Wire in',
@@ -54,7 +55,6 @@ const ACTIONS = {
     question: () => "Their Substations' reveals are cleared, and these Nodes get a fresh chat and see that their Secret Substation changed.",
     yes: 'Yes, switch',
     busy: 'Switching...',
-    done: 'Switched.',
   },
   'hand-back': {
     button: 'Hand back',
@@ -72,6 +72,9 @@ const SWITCH_SHIPPED = 'One of these Santas already shipped, so this switch cann
 // the words fit both. The Worker flags `covered` stale, but for a Switch it is a plain refusal
 // shown in the window (no reload), so the admin can hand it back or pick another Substation.
 const SWITCH_COVERED = 'An admin covers one of the packets this switch would move. Hand it back first, or pick another Substation.';
+// What describes the window while a Switch refusal explains itself: the explanation block (heading,
+// table and lines). The window's note stays empty then, so it is not named.
+const REFUSAL_DESCRIBED = 'cc-switch-refused';
 const switchWords = (err) => {
   if (err.code === 'shipped') return SWITCH_SHIPPED;
   return err.code === 'covered' ? SWITCH_COVERED : messageFor(err);
@@ -98,19 +101,46 @@ const statusCell = (p, c) => {
   return h('td', { 'data-label': 'Status', class: 'cell-empty' });
 };
 
+// A quiet badge in the Secret Substation column (v1.7). With `words`, its quick tooltip (.tip in
+// app.css, opening below the badge) shows them; it takes the keyboard focus (so the tooltip shows
+// on focus too), and hidden text inside it (.sr-only) gives screen readers the same words (an
+// aria-label on a plain span is read unreliably). Without words it is a plain badge.
+const badge = (label, words) => (words
+  ? h('span', { class: 'badge badge-quiet tip', tabindex: '0', 'data-tip': words },
+    label, h('span', { class: 'sr-only' }, `, ${words}`))
+  : h('span', { class: 'badge badge-quiet' }, label));
+
+// A Node whose Santa the last Switch replaced: a "Switched" badge naming the previous Substation,
+// by the roster's name now. Deleting a person clears every prevSantaId naming them in the Worker,
+// so an id naming nobody shows no badge.
+const switchedBadge = (p, c) => {
+  const name = p.prevSantaId == null ? '' : c.nameAt(p.prevSantaId);
+  return name ? badge('Switched', `Previous Substation: ${name}`) : null;
+};
+
+// A Node an admin took over: a "Covering" badge naming the Substation the admin stands in for (the
+// packet's own Santa, coveredSantaId). It shows whenever the packet is covered; with no name for
+// that Santa it carries no tooltip.
+const coveringBadge = (p, c) => {
+  if (!p.covered) return null;
+  const name = p.coveredSantaId == null ? '' : c.nameAt(p.coveredSantaId);
+  return badge('Covering', name ? `Covering for: ${name}` : '');
+};
+
 // The acting Santa; a Node an admin took over shows that admin with a small "Covering" badge on
-// its own line under the name, so the badge never wraps.
+// its own line under the name, so the badge never wraps. A switched Node's "Switched" badge
+// comes next, on its own line too; both may show.
 const santaCell = (p, c) => {
   const name = c.santaName(p);
   if (!name) return cell('Secret Substation', '');
-  // One wrapper, so the phone card layout keeps the name and badge together in the value column.
+  // One wrapper, so the phone card layout keeps the name and badges together in the value column.
   return h('td', { 'data-label': 'Secret Substation' },
-    h('span', { class: 'santa-stack' }, h('span', {}, name), p.covered && h('span', { class: 'badge badge-quiet' }, 'Covering')));
+    h('span', { class: 'santa-stack' }, h('span', {}, name), coveringBadge(p, c), switchedBadge(p, c)));
 };
 
 // The one list of columns: the header row and every body row come from it, in this order, each cell
 // carrying its label as `data-label` (the CSS widths and the phone cards key on it). `ctx` is
-// { data, santaName(p), actionsCell(p) } from the table being drawn.
+// { data, santaName(p), nameAt(id), actionsCell(p) } from the table being drawn.
 export const CC_COLUMNS = [
   { key: 'node', label: 'Node', cell: (p) => h('td', { 'data-label': 'Node', class: 'cell-name' }, String(p.name)) },
   { key: 'answer', label: 'Answer', cell: (p) => h('td', { 'data-label': 'Answer' }, answerCell(p)) },
@@ -141,7 +171,8 @@ export function renderControlCenter(data, ctx = {}) {
   const myId = String(ctx.myId ?? '');
   // While a row's window is open (one at a time): { id, kind, step, santaId, preview }, step 'pick'
   // for the Switch's picker, else 'confirm' (santaId is the Switch's picked Substation, preview the
-  // Worker's { changes } for it).
+  // Worker's { changes } for it). On the picker, `refusal` is a shipped or covered refusal that
+  // explains itself (see refusalOf), shown until another pick, and `choice` the pick that cleared it.
   let confirming = null;
   let win = null; // that window: { dialog, body, id, kind, busy }
   // A note about the whole table (its row is gone), beside Show.
@@ -150,7 +181,8 @@ export function renderControlCenter(data, ctx = {}) {
     tableKept ? tableKept.text : '');
   // Who sends to each Node, by the names on the roster now (so a rename shows).
   const nameOf = new Map(people.map((q) => [q.id, q.name]));
-  const santaName = (p) => (p.santaId == null ? '' : String(nameOf.get(p.santaId) ?? ''));
+  const nameAt = (id) => String(nameOf.get(id) ?? '');
+  const santaName = (p) => (p.santaId == null ? '' : nameAt(p.santaId));
 
   // The Node a person sends to: the row whose acting Santa is them and whose packet no admin
   // covers (a covered packet shows the covering admin as its santaId, not the real Santa).
@@ -172,14 +204,47 @@ export function renderControlCenter(data, ctx = {}) {
     if (canSwitch) kinds.push('switch');
     return kinds;
   };
-  // The Worker's preview as a small table: one row per change, names from the admin state by id.
-  const switchTable = (preview) => h('table', { class: 'cc-switch-table' },
-    h('caption', { class: 'sr-only' }, 'The three changes this switch makes'),
+  // The Worker's three changes as a small table: one row per change, names from the admin state by
+  // id. The confirm shows the preview's; a refusal that explains itself shows the ones it would make.
+  const switchTable = (changes, caption = 'The three changes this switch makes') => h('table', { class: 'cc-switch-table' },
+    h('caption', { class: 'sr-only' }, caption),
     h('thead', {}, h('tr', {}, ['Node', 'Old Substation', 'New Substation'].map((label) => h('th', { scope: 'col' }, label)))),
-    h('tbody', {}, preview.changes.map((c) => h('tr', {},
+    h('tbody', {}, changes.map((c) => h('tr', {},
       [c.nodeId, c.oldSantaId, c.newSantaId].map((id) => h('td', {}, String(nameOf.get(id))))))));
-  // Every id the preview names must be a person this page has; else the page is out of date.
-  const previewNamed = (preview) => preview.changes.every((c) => [c.nodeId, c.oldSantaId, c.newSantaId].every((id) => nameOf.has(id)));
+  // Every id the changes name must be a person this page has; else the page is out of date.
+  const changesNamed = (changes) => changes.every((c) => [c.nodeId, c.oldSantaId, c.newSantaId].every((id) => nameOf.has(id)));
+
+  // v1.7: a Switch refused as `shipped` or `covered` by a v1.7 Worker carries the three changes it
+  // would make (`changes`, absent when there is no third Santa either) and the packets standing in
+  // the way (`blocking`). One line per blocking packet, named from the admin state; null when the
+  // refusal carries none, or names a reason or a person this page does not know (an older Worker,
+  // or the roster changed meanwhile), and the window then keeps the plain words.
+  const blockingLine = (b) => {
+    if (!b || typeof b !== 'object') return null;
+    if (b.reason === 'shipped' && nameOf.has(b.nodeId) && nameOf.has(b.santaId)) {
+      return `${nameAt(b.nodeId)}'s Substation, ${nameAt(b.santaId)}, already shipped (${statusLabel(b.status)}).`;
+    }
+    if (b.reason === 'covered' && nameOf.has(b.nodeId) && nameOf.has(b.coverId)) {
+      return `An admin, ${nameAt(b.coverId)}, covers ${nameAt(b.nodeId)}'s packet. Hand it back first.`;
+    }
+    return null;
+  };
+  // A refusal that explains itself, worked out once: { code, changes, lines }, else null.
+  const refusalOf = (err) => {
+    const data = (err && err.data) || {};
+    if (!['shipped', 'covered'].includes(err && err.code) || !Array.isArray(data.blocking) || !data.blocking.length) return null;
+    const { changes } = data;
+    if (changes !== undefined && !(Array.isArray(changes) && changes.length === 3 && changesNamed(changes))) return null;
+    const lines = data.blocking.map(blockingLine);
+    return lines.every(Boolean) ? { code: err.code, changes, lines } : null;
+  };
+  // The explanation itself: a short heading, the table of the changes it would make, and the lines.
+  // Each line starts with a red "Reason:". The note beside the buttons stays empty while it shows,
+  // and the window is described by it (REFUSAL_DESCRIBED), so a screen reader reads why on arrival.
+  const refusalBlock = (refusal) => h('div', { id: 'cc-switch-refused', class: 'cc-switch-refused' },
+    h('h3', { class: 'cc-switch-refused-title' }, 'This switch cannot be made'),
+    Array.isArray(refusal.changes) && switchTable(refusal.changes, 'The three changes this switch would make'),
+    refusal.lines.map((line) => h('p', { class: 'cc-refused-line' }, h('span', { class: 'cc-refused-reason' }, 'Reason:'), ' ', line)));
   // The Substations the select offers Node N: everyone in the loop but N and N's current
   // Substation R, by name (a choice whose move would be refused is still listed; the Worker's
   // refusal says why).
@@ -187,10 +252,12 @@ export function renderControlCenter(data, ctx = {}) {
 
   // After a 200, a stale refusal or a missing name: the note is kept (under the person's id, or
   // TABLE_NOTE when their row is gone) and the page read again, so it shows on the fresh table.
-  // The focus goes to that row's first action, else its note (after Take out the row has no
-  // buttons left), else the table's note.
+  // With no `text` (a Switch's 200: its badges say it) no note is kept. The focus goes to that
+  // row's first action, else its note (after Take out the row has no buttons left), else the
+  // table's note.
   async function refreshWith(id, text, tone) {
-    rowNotes.set(id, { text, tone });
+    if (text) rowNotes.set(id, { text, tone });
+    else rowNotes.delete(id);
     if (!ctx.refresh || !(await ctx.refresh())) return;
     const doc = globalThis.document;
     focusFirst(doc, `[data-actions="${id}"] button`, `[data-actions="${id}"] .row-note`, '#cc-note');
@@ -233,14 +300,14 @@ export function renderControlCenter(data, ctx = {}) {
     const note = h('span', { class: `note row-note${kept ? ` ${kept.tone}` : ''}`, 'aria-live': 'polite', tabindex: '-1' }, kept ? kept.text : '');
     const buttons = kinds.map((kind) => h('button', {
       type: 'button',
-      class: 'btn btn-small btn-icon',
+      class: 'btn btn-small btn-icon tip',
       'data-kind': kind,
       'aria-label': ACTIONS[kind].button,
-      title: ACTIONS[kind].button,
+      'data-tip': ACTIONS[kind].button,   // the quick tooltip (.tip in app.css), not a slow native title
       onclick: () => openWindow(p, kind),
     }, actionIcon(kind)));
     return h('td', { 'data-label': 'Actions', class: 'cell-actions', 'data-actions': p.id },
-      h('div', { class: 'row-actions' }, buttons, note));
+      h('div', { class: 'row-actions' }, h('span', { class: 'row-buttons' }, buttons), note));
   }
 
   // The window every confirm opens in (v1.5 hands-on: the Actions cell is too narrow to read
@@ -295,51 +362,80 @@ export function renderControlCenter(data, ctx = {}) {
     const here = win;
     const { kind, step, santaId } = confirming;
     const action = ACTIONS[kind];
-    const note = h('span', { class: 'note cc-window-note', 'aria-live': 'polite' });
+    const note = h('span', { id: 'cc-window-note', class: 'note cc-window-note', 'aria-live': 'polite' });
     const say = (words) => setNote(note, words, words ? 'error' : null, 'cc-window-note');
     const cancel = h('button', { type: 'button', class: 'btn', onclick: () => closeWindow() }, 'Cancel');
+    // One request's refusal handler (`catcher.refuse`): a Switch refusal that explains itself is
+    // kept in `catcher.refusal` for the picker to draw; any other says its words in the window, or
+    // through `away(words)`, when given, once the window is gone.
+    const refusalCatcher = (away) => {
+      const catcher = { refusal: null };
+      catcher.refuse = (err) => {
+        if (kind === 'switch' && win === here) catcher.refusal = refusalOf(err);
+        if (catcher.refusal) return undefined;
+        const words = kind === 'switch' ? switchWords(err) : messageFor(err);
+        return win !== here && away ? away(words) : say(words);
+      };
+      return catcher;
+    };
 
     if (step === 'pick') {
-      // Switch, step one: which Substation Node N gets. Next stays off until one is chosen.
+      // Switch, step one: which Substation Node N gets. Next stays off until one is chosen. After
+      // a refusal that explains itself (`confirming.refusal`, from the preview or the Yes), the
+      // explanation shows above the buttons (the note stays empty), until another pick, which
+      // draws the picker again without it (keeping the pick).
       const selectId = `cc-switch-${p.id}`;
       const choose = h('select', { id: selectId },
         h('option', { value: '' }, 'Choose a Substation'),
         switchChoices(p).map((q) => h('option', { value: String(q.id) }, String(q.name))));
-      const next = h('button', { type: 'button', class: 'btn btn-primary', disabled: true }, 'Next');
+      if (confirming.choice) choose.value = confirming.choice;
+      const next = h('button', { type: 'button', class: 'btn btn-primary', disabled: !choose.value }, 'Next');
+      const why = confirming.refusal ? refusalBlock(confirming.refusal) : null;
       choose.addEventListener('change', () => {
         next.disabled = !choose.value;
         say('');
+        if (!why) return;
+        confirming = { ...confirming, refusal: null, choice: choose.value };
+        drawWindow(p);
       });
       next.addEventListener('click', async () => {
         const picked = Number(choose.value);
         if (!picked || here.busy) return;
         // The Worker picks the third Santa and names the three changes; nothing is written. A
-        // refusal says why here on the picker (another Substation can be picked).
+        // refusal says why here on the picker (another Substation can be picked): a shipped or
+        // covered one that carries its changes and blocking packets draws the picker again with
+        // the explanation.
         here.busy = true;
         cancel.disabled = true;
         say('');
+        const catcher = refusalCatcher();
         const res = await ctx.run(next, () => api.post(`/api/admin/people/${picked}/switch`, { nodeId: p.id, preview: true }),
-          windowRunOptions(p, kind, 'Checking...', (err) => say(switchWords(err))));
+          windowRunOptions(p, kind, 'Checking...', catcher.refuse));
         here.busy = false;
         cancel.disabled = false;
-        if (res.ok && win === here) {
+        if (catcher.refusal && win === here) {
+          confirming = { ...confirming, refusal: catcher.refusal, choice: '' };
+          drawWindow(p);
+        } else if (res.ok && win === here) {
           const changes = res.value && res.value.changes;
           if (!Array.isArray(changes) || !changes.length) return say(messageFor({ code: 'switch_busy' }));
           // A name this page does not have (someone added or wired in meanwhile): read the page again.
-          if (!previewNamed(res.value)) {
+          if (!changesNamed(changes)) {
             closeWindow();
             return refreshWith(p.id, messageFor({ code: 'switch_moved' }), 'error');
           }
-          confirming = { ...confirming, step: 'confirm', santaId: picked, preview: res.value };
+          confirming = { ...confirming, step: 'confirm', santaId: picked, preview: res.value, refusal: null, choice: '' };
           drawWindow(p);
         } else if (res.handled || (res.error && res.error.code === 'not_admin')) {
           closeWindow();
         }
       });
-      here.dialog.removeAttribute('aria-describedby');
+      if (why) here.dialog.setAttribute('aria-describedby', REFUSAL_DESCRIBED);
+      else here.dialog.removeAttribute('aria-describedby');
       fill(here.body,
         h('label', { for: selectId }, `Give ${p.name} a new Substation:`),
         choose,
+        why,
         h('div', { class: 'action-row cc-window-buttons' }, next, cancel, note));
       choose.focus();
       return;
@@ -356,40 +452,39 @@ export function renderControlCenter(data, ctx = {}) {
       here.busy = true;
       cancel.disabled = true;
       say('');
-      // The words in the window (beside the row if the browser closed the window meanwhile).
-      const refuse = (err) => {
-        const words = kind === 'switch' ? switchWords(err) : messageFor(err);
-        if (win === here) return say(words);
+      // The words in the window (beside the row if the browser closed the window meanwhile). A
+      // Switch's shipped or covered refusal that carries its changes and blocking packets takes
+      // the window back to the picker with the explanation (no Yes: this switch cannot be made).
+      const catcher = refusalCatcher((words) => {
         rowNotes.set(p.id, { text: words, tone: 'error' });
-        return drawRow(p.id);
-      };
+        drawRow(p.id);
+      });
       const res = await ctx.run(yes, () => api.post(`/api/admin/people/${target}/${kind}`, body),
-        windowRunOptions(p, kind, action.busy, refuse));
+        windowRunOptions(p, kind, action.busy, catcher.refuse));
       here.busy = false;
       cancel.disabled = false;
       if (res.ok) {
         closeWindow();
-        // A Switch changes three Nodes' Substations: all three rows note it (the picked row's
-        // note is set by refreshWith below; the others are kept across the same reload).
-        if (kind === 'switch') {
-          for (const c of preview.changes) if (c.nodeId !== p.id) rowNotes.set(c.nodeId, { text: action.done, tone: 'ok' });
-        }
-        await refreshWith(p.id, action.done, 'ok');
+        // A Switch notes nothing: the fresh state shows the "Switched" badge on its three rows.
+        await refreshWith(p.id, kind === 'switch' ? '' : action.done, 'ok');
       } else if (res.handled || (res.error && res.error.code === 'not_admin')) {
         closeWindow(); // the page has gone (to sign-in, or "Admins only.")
+      } else if (catcher.refusal && win === here) {
+        confirming = { id: p.id, kind, step: 'pick', refusal: catcher.refusal };
+        drawWindow(p);
       } else if (win === here) {
         cancel.focus(); // the refusal is in the window: Cancel closes it, Yes can be tried again
       }
     });
     here.dialog.setAttribute('aria-describedby', 'cc-window-text');
     fill(here.body,
-      kind === 'switch' && switchTable(preview),
+      kind === 'switch' && switchTable(preview.changes),
       h('p', { id: 'cc-window-text', class: 'cc-window-text' }, action.question(p.name, kind === 'take-out' ? outgoing(p) : null)),
       h('div', { class: 'action-row cc-window-buttons' }, yes, cancel, note));
     cancel.focus();
   }
 
-  const cellCtx = { data, santaName, actionsCell };
+  const cellCtx = { data, santaName, nameAt, actionsCell };
   const row = (p) => h('tr', { 'data-row': String(p.id), class: confirming && confirming.id === p.id ? 'editing' : null },
     CC_COLUMNS.map((c) => c.cell(p, cellCtx)));
 

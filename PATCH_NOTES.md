@@ -2,6 +2,26 @@
 
 What changed in each release of the site, newest first.
 
+## 1.7 (December 14, 2026)
+
+Gift limit
+- The gift limit box in Settings is short, with a fixed "$" in front. It takes whole dollars from 1 to 999; empty it and save to clear the limit.
+- The "Energy packets rated $N max" nameplate now carries the limit on the Home board, the switchboard, Nodes an admin covers and the sign-up pages. With no limit set it says $25. The separate "Gift limit:" note is gone.
+- On the switchboard, the nameplate sits at the top right of "You are a Secret Substation", always.
+
+Control Center
+- The action icons show their name in a tooltip almost at once when you hover or tab to them.
+- All three action icons fit side by side in the Actions column at full desktop width.
+- After a Switch, the three changed rows show a "Switched" badge in the Secret Substation column. Hovering or tabbing to it names the previous Substation. The "Switched." notes are gone.
+- The "Covering" badge also has a tooltip, naming the Substation the admin covers for. Badge tooltips open below the badge, so they never hide the name above.
+- A Switch that cannot be made, because a Santa already shipped or an admin covers a packet, now shows the same table as a preview under a red "This switch cannot be made", with a red "Reason:" line naming who shipped or who covers which packet. There is no Yes button.
+
+Everywhere
+- The top banner and the hanging lights stay at the top of the window while the page scrolls.
+
+Behind the scenes
+- One database change that only adds: each packet remembers its previous Substation for the "Switched" badge. Removing a person from the roster clears any badge that names them.
+
 ## 1.6 (December 12, 2026)
 
 Grid owner

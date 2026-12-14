@@ -1,7 +1,7 @@
 // Plain words for every error code the Worker sends (and "offline" from api.js), in one place.
 // No DOM here, so Node tests can import it. A text is a string, or a function of the error's data.
-import { DRAW_MIN } from './limits.js?v=1.6';
-import { formatUntil } from './dates.js?v=1.6';
+import { DRAW_MIN } from './limits.js?v=1.7';
+import { formatUntil } from './dates.js?v=1.7';
 
 const GENERIC = 'Something went wrong on the grid. Try again in a moment.';
 

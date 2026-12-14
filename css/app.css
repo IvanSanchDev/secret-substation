@@ -110,7 +110,14 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html { -webkit-text-size-adjust: 100%; }
+/* scroll-padding-top clears the frozen header (band about 56px plus the 30px lights = 86px on a
+   wide desktop). Between 661 and 900px an admin's "Signed in as" line can wrap under the buttons,
+   so the header reaches about 100px: 6.5rem (104px) covers it. On a phone the nav and that line
+   can both wrap, so the header grows further: 8rem (128px) covers the tallest case. */
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 6.5rem; }
+@media (max-width: 660px) {
+  html { scroll-padding-top: 8rem; }
+}
 
 /* A column at least the screen tall: main takes the spare height, so the snow bank after it
    sits at the bottom on short pages and below the last content on long ones. 100dvh (where
@@ -136,6 +143,16 @@ a { color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* ---------- Header: the steel blue band, then the string lights ---------- */
+
+/* Frozen at the top while the page scrolls. Above page content (z-index 20) and below the quick
+   tooltips (z-index 30, so a tip on a row just under the band draws over it) and the Control
+   Center windows, which are modal dialogs in the top layer. The snow stays behind everything
+   (z-index -1). */
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
 
 .top-band {
   display: flex;
@@ -445,8 +462,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
   border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, color-mix(in srgb, var(--screw) 40%, #fff), var(--screw));
 }
-/* The admin's own words (up to 40 characters) may be longer than a phone is wide: they wrap. */
-.plate.gift-limit { white-space: normal; overflow-wrap: anywhere; }
 .plate::before { left: 7px; }
 .plate::after { right: 7px; }
 
@@ -676,6 +691,8 @@ input[aria-invalid="true"] { border-color: var(--red-text); }
 .node-label { color: var(--muted); }
 .updated-mark { display: inline-flex; align-items: center; gap: 7px; color: var(--amber-text); font-weight: 600; font-size: 0.92rem; white-space: nowrap; }
 .plate-line { margin-top: 14px; }
+/* The Santa half's nameplate: top right of the heading row, wrapping under the heading when narrow. */
+.heading-row > .plate-line { margin: 0 0 0 auto; align-self: center; max-width: 100%; }
 .sub-title { font-size: 1.2rem; margin: 18px 0 8px; }
 
 /* A sub-heading with its result note beside it (the note never takes a line of its own). */
@@ -798,6 +815,10 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
    Empty, it takes no room (basis 0) but stays in the page so the live region still speaks. */
 .inline-row .note { flex: 1 1 240px; min-width: 0; line-height: 1.3; }
 .inline-row .note:empty { flex-basis: 0; }
+/* The gift limit's box: a fixed "$" outside the input, then a box about 7 characters wide. */
+.money-field { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.money-sign { font: 600 1.05rem/1.3 var(--body); color: var(--text); }
+.inline-row input.input-short { flex: none; width: calc(7ch + 26px); max-width: none; }
 
 /* The Roster tab's buttons (Add Node, Change/Edit Roster) with the gray note beside them. */
 .roster-tools { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin-bottom: 12px; }
@@ -825,6 +846,52 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
 .btn-small { min-height: 34px; padding: 0 11px; font-size: 0.9rem; }
 .btn-icon { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; min-height: 34px; padding: 0; }   /* icon-only row buttons: name in the tooltip and aria-label */
 .btn-icon svg { display: block; flex: none; pointer-events: none; }
+
+/* Quick tooltip (v1.7): any element with class "tip" and a data-tip text. Shows after about 100 ms
+   on hover and keyboard focus (the native title waits about a second) and hides at once. Not
+   rendered at all until then (display: none), so a hidden tip never adds scroll width or height to
+   a scroll box. Opens above the element, starting at its left edge (the Secret Substation column's
+   badges open below instead, see .santa-stack below). In the answers table (wider than
+   720 px) it starts at the element's right edge instead and runs left, so the last column's tips
+   stay inside the scroll box; the first row's tip opens over the header row (about 33 px tall, a
+   one-line tip needs about 31 px), so a one-row table has nothing to scroll. Never catches the
+   pointer. z-index 30 draws a shown tip over the frozen header (z-index 20), so a row just under
+   the band keeps its tip; no ancestor of the tables makes a stacking context that would hold it
+   under. The Control Center window is a modal dialog (top layer), so it opens over a tip. */
+.tip { position: relative; }
+.tip::after {
+  content: attr(data-tip);
+  display: none;
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  width: max-content;
+  max-width: 220px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: #0E1B2A;
+  color: #FFFFFF;
+  font: 600 0.82rem/1.25 var(--body);
+  text-align: left;
+  white-space: normal;
+  box-shadow: 0 2px 6px rgba(20, 40, 60, 0.3);
+  pointer-events: none;
+}
+.tip:hover::after, .tip:focus-visible::after {
+  display: block;
+  animation: tip-in 1ms linear 100ms both;   /* invisible for 100 ms, then visible; gone at once on leave */
+}
+@keyframes tip-in { from { opacity: 0; } to { opacity: 1; } }
+@media (min-width: 721px) {
+  .answers .tip::after { left: auto; right: 0; }
+}
+@media (prefers-color-scheme: dark) {
+  .tip::after { background: #EEF3F9; color: #0E1B2A; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tip:hover::after, .tip:focus-visible::after { animation-delay: 0s; }
+}
 .btn-danger { background: var(--lamp-red); border-color: var(--lamp-red); color: #fff; }
 .btn-danger:hover { border-color: var(--text); }
 .btn-danger-line { color: var(--red-text); border-color: var(--red-text); }
@@ -875,11 +942,33 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
   .answers td[data-label="Point of delivery"], .answers td[data-label="Note"] { width: 100px; }
   .answers td[data-label="Address"] { width: 173px; }   /* 115 x 1.5 (v1.3) */
   .answers td[data-label="Updated"] { width: 85px; }
-  .answers td[data-label="Actions"] { width: 128px; }   /* three icons (34 px each) with their gaps (118 px) and slack; the note wraps under them */
+  .answers td[data-label="Actions"] { width: 140px; }   /* three icons (3 x 34 px) and two 8 px gaps are 118 px of content, plus 10 px padding each side (20 px, inside the width): 138 px, 2 px slack. The note wraps under them */
+  .answers .row-buttons { display: flex; flex-wrap: nowrap; gap: 8px; }   /* the three icons stay on one line */
 }
-/* The acting Santa's name, and under it the "Covering" badge at the left, never broken inside its word. */
+.row-buttons { display: contents; }   /* on phones the icons sit in the card's button row as before */
+/* The acting Santa's name, and under it the "Covering" and "Switched" badges at the left, never broken inside their words. */
 .santa-stack { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .santa-stack .badge { margin-left: 0; white-space: nowrap; }
+/* v1.7: the "Covering" and "Switched" badges' quick tooltips name the Substation the admin covers
+   for and the previous Substation. Plain words, not the badge's capitals and letter spacing. They
+   open below the badge, so they never cover the Substation name above it; on the table's last row
+   (wider than 720 px, where the table sits in its scroll box) they open above instead, so the
+   scroll box never cuts them off (a one-line tip fits over the header when that row is the only
+   one). A row's tip below reaches at most into the next row, which is at least 50 px tall (its
+   34 px action icons). In the table they run left from the badge's right edge like every table
+   tip; the Node and Answer columns (at least 240 px) leave room for up to 300 px, so most names fit
+   one line. On phones there is no scroll box, so they open below on every card; the badge sits in
+   the card's value column (from about 166 px at 360 px, inside a panel that clips at about
+   343 px), so the tip keeps to 170 px and wraps. The action icons' tips keep opening above. */
+.badge.tip::after, .badge .sr-only { text-transform: none; letter-spacing: normal; }   /* the tip and the screen reader words */
+.santa-stack .badge.tip::after { top: calc(100% + 6px); bottom: auto; }
+@media (min-width: 721px) {
+  .answers .santa-stack .tip::after { max-width: 300px; }
+  .answers tbody tr:last-child .santa-stack .badge.tip::after { top: auto; bottom: calc(100% + 6px); }
+}
+@media (max-width: 720px) {
+  .santa-stack .tip::after { max-width: 170px; }
+}
 .roster .cell-actions { min-width: 260px; }
 .roster .cell-email { overflow-wrap: anywhere; min-width: 190px; }
 .email-text { overflow-wrap: anywhere; }
@@ -952,6 +1041,12 @@ th[aria-sort="ascending"] .sort-btn::after { content: " \25B2"; opacity: 1; }
 .cc-switch-table th { text-align: left; padding: 6px 8px; background: var(--band); color: var(--band-text); font: 600 0.85rem/1.2 var(--body); letter-spacing: 0.03em; }
 .cc-switch-table td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
 .cc-switch-table td:first-child { font-weight: 600; }
+/* v1.7: a Switch refused as shipped or covered explains itself on the picker: a short heading, the
+   table of the changes it would make, and one line per packet in the way, above the buttons. */
+.cc-switch-refused { display: flex; flex-direction: column; gap: 8px; }
+.cc-switch-refused-title { font-size: 1.1rem; overflow-wrap: anywhere; color: var(--red-text); }
+.cc-refused-reason { color: var(--red-text); font-weight: 600; }
+.cc-refused-line { margin: 0; line-height: 1.4; overflow-wrap: anywhere; }
 .cc-window-note { line-height: 1.3; }
 .cc-window-note:empty { display: none; }
 .rename-form { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }

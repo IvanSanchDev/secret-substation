@@ -1,5 +1,5 @@
 // The header: the account, Admin and Chat buttons and the "Signed in as" label.
-import { h, fill } from './dom.js?v=1.6';
+import { h, fill } from './dom.js?v=1.7';
 
 // The band carries the state as classes (hdr-member: signed in with a code, the account button
 // points to #/me; hdr-admin: Admin shows; hdr-label: the label shows) for the CSS.

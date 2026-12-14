@@ -5,16 +5,16 @@
 // as read. An admin also gets "All chats" below: every pair's chat with real names, a box that
 // posts as "Admin (<name>)" and a Remove per message, refreshed by the same tick. From 1100 px
 // wide it sits to the right of the person's own chats (the CSS reads the layout's with-all class).
-import { h, fill, setNote, screenBusy, focusFirst } from '../dom.js?v=1.6';
-import { api } from '../api.js?v=1.6';
-import { MESSAGES, messageFor } from '../messages.js?v=1.6';
-import { makeRunner } from '../runner.js?v=1.6';
-import { cleanChat, LIMITS } from '../limits.js?v=1.6';
-import { formatChatTime } from '../dates.js?v=1.6';
-import { loadErrorBand } from './band.js?v=1.6';
-import { changedLine } from './packets.js?v=1.6';
-import { textField, formErrorText, confirmRow } from './fields.js?v=1.6';
-import * as store from '../store.js?v=1.6';
+import { h, fill, setNote, screenBusy, focusFirst } from '../dom.js?v=1.7';
+import { api } from '../api.js?v=1.7';
+import { MESSAGES, messageFor } from '../messages.js?v=1.7';
+import { makeRunner } from '../runner.js?v=1.7';
+import { cleanChat, LIMITS } from '../limits.js?v=1.7';
+import { formatChatTime } from '../dates.js?v=1.7';
+import { loadErrorBand } from './band.js?v=1.7';
+import { changedLine } from './packets.js?v=1.7';
+import { textField, formErrorText, confirmRow } from './fields.js?v=1.7';
+import * as store from '../store.js?v=1.7';
 
 const REFRESH_MS = 20000;
 const SEND_HINT = 'Enter sends. Shift+Enter adds a line.';

@@ -8,8 +8,10 @@ export const LIMITS = {
   lockerNoteMax: 200,
   gridCodeMin: 4,
   gridCodeMax: 40,
-  // The gift limit an admin sets in Settings (free text such as "$25" or "$20 to $30").
-  giftLimitMax: 40,
+  // The gift limit an admin sets in Settings: whole dollars, 1 to this.
+  giftLimitMax: 999,
+  // The dollars a plate says when no gift limit is set.
+  giftLimitDefault: 25,
   keyMin: 4,
   keyMax: 6,
   pickupCodeMax: 40,
@@ -82,24 +84,37 @@ export function cleanGridCode(code) {
   return result;
 }
 
-// The gift limit (admin Settings): free text such as "$25" or "$20 to $30", so admins can say it
-// their way. Runs of spaces, tabs and line breaks become one space; empty or null clears it (value null).
+// The gift limit: a whole number of dollars from 1 to LIMITS.giftLimitMax.
+const inGiftRange = (n) => Number.isInteger(n) && n >= 1 && n <= LIMITS.giftLimitMax;
+// Plain digits (at most three) as a number; anything else as NaN, which is never in range.
+const giftDigits = (s) => (typeof s === 'string' && /^\d{1,3}$/.test(s) ? Number(s) : NaN);
+const GIFT_LIMIT_ERROR = 'Enter whole dollars, like 30.';
+
+// The gift limit (admin Settings): whole dollars from 1 to LIMITS.giftLimitMax, sent as text
+// (trimmed) or a number. `value` is a number; empty or null clears it (value null).
 export function cleanGiftLimit(raw) {
-  if (raw === null || raw === undefined) return { ok: true, value: null, error: null };
-  if (typeof raw !== 'string') return { ok: false, value: null, error: 'Enter the gift limit as text, like $25.' };
-  const value = raw.replace(/\s+/g, ' ').trim();
-  if (value === '') return { ok: true, value: null, error: null };
-  if (value.length > LIMITS.giftLimitMax) {
-    return { ok: false, value, error: `Keep the gift limit to ${LIMITS.giftLimitMax} characters or fewer.` };
-  }
-  return { ok: true, value, error: null };
+  const text = typeof raw === 'string' ? raw.trim() : raw;
+  if (text === null || text === undefined || text === '') return { ok: true, value: null, error: null };
+  const value = typeof text === 'number' ? text : giftDigits(text);
+  return inGiftRange(value) ? { ok: true, value, error: null } : { ok: false, value: null, error: GIFT_LIMIT_ERROR };
 }
 
-// A plate's words: the gift limit an admin set, else the fixed "$25 max" (as before v1.6), about
-// one packet or, with `plural`, packets in general.
+// The settings row as stored: plain digits for 1 to 999 read as a number; anything else (left by
+// the v1.6 free-text field) reads as unset.
+export function storedGiftLimit(raw) {
+  const value = giftDigits(raw);
+  return inGiftRange(value) ? value : null;
+}
+
+// The dollars a plate or sentence says: the limit, else the default.
+export function giftDollars(giftLimit) {
+  return inGiftRange(giftLimit) ? giftLimit : LIMITS.giftLimitDefault;
+}
+
+// A plate's words: the gift limit an admin set, else the default ($25), about one packet or,
+// with `plural`, packets in general.
 export function plateWords(giftLimit, { plural = false } = {}) {
-  if (giftLimit) return `Gift limit: ${giftLimit}`;
-  return plural ? 'Energy packets rated $25 max' : 'Energy packet rated $25 max';
+  return `${plural ? 'Energy packets' : 'Energy packet'} rated $${giftDollars(giftLimit)} max`;
 }
 
 const ORDINALS = ['first', 'second', 'third'];

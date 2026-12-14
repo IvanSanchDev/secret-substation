@@ -1,7 +1,7 @@
 // One way for every screen to run a request from a button: the busy guard, the note beside the
 // control, and what each kind of failure does, in one place.
-import { screenBusy, setNote } from './dom.js?v=1.6';
-import { messageFor, isStale } from './messages.js?v=1.6';
+import { screenBusy, setNote } from './dom.js?v=1.7';
+import { messageFor, isStale } from './messages.js?v=1.7';
 
 // One runner per screen, so a double click anywhere on the screen sends one request.
 // onStale(err): the screen reloads when a 409 says it is out of date (the Worker flags it: stale: true).

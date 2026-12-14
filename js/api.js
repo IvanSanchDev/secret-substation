@@ -1,6 +1,6 @@
 // Talks to the Worker. Adds the grid code and sign-in token from the store.
-import * as store from './store.js?v=1.6';
-import { MESSAGES } from './messages.js?v=1.6';
+import * as store from './store.js?v=1.7';
+import { MESSAGES } from './messages.js?v=1.7';
 
 export class ApiError extends Error {
   constructor(status, code, data = {}) {

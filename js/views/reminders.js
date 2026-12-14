@@ -3,12 +3,12 @@
 // Message boxes with Save, Reset to default and a note beside them, the send buttons (Open in
 // Outlook, Copy addresses, Copy message) and the recipients table. The app sends nothing itself:
 // Open in Outlook is a mail link with the recipients in Bcc, built from the boxes as they are.
-import { h, fill, setNote, focusFirst } from '../dom.js?v=1.6';
-import { api } from '../api.js?v=1.6';
-import { messageFor } from '../messages.js?v=1.6';
-import { LIMITS, REMINDER_KEYS, cleanReminder } from '../limits.js?v=1.6';
-import { MAILTO_MAX, reminderLists, usableAddresses, mailtoFor } from '../reminders.js?v=1.6';
-import { textField, confirmRow, copyText } from './fields.js?v=1.6';
+import { h, fill, setNote, focusFirst } from '../dom.js?v=1.7';
+import { api } from '../api.js?v=1.7';
+import { messageFor } from '../messages.js?v=1.7';
+import { LIMITS, REMINDER_KEYS, cleanReminder } from '../limits.js?v=1.7';
+import { MAILTO_MAX, reminderLists, usableAddresses, mailtoFor } from '../reminders.js?v=1.7';
+import { textField, confirmRow, copyText } from './fields.js?v=1.7';
 
 // The link people get in a reminder: this page's own address.
 const pageUrl = () => {

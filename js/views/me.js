@@ -1,17 +1,17 @@
 // Your switchboard: answer Yes or No, enter nameplate data and a point of delivery, review it.
 // After the draw: the Santa half and the Node half (views/packets.js), and your entries.
-import { h, fill, setNote } from '../dom.js?v=1.6';
-import { api } from '../api.js?v=1.6';
-import { MESSAGES } from '../messages.js?v=1.6';
-import { makeRunner } from '../runner.js?v=1.6';
-import { cleanSignup, LIMITS, plateWords } from '../limits.js?v=1.6';
-import * as store from '../store.js?v=1.6';
-import { formatDrawDate } from '../dates.js?v=1.6';
-import { lamp } from './lamp.js?v=1.6';
-import { loadErrorBand } from './band.js?v=1.6';
-import { textField, markErrors, formErrorText } from './fields.js?v=1.6';
-import { lockerMapUrl, lockerSearchUrl } from '../lockermap.js?v=1.6';
-import { renderSending, renderReceiving, renderCovering } from './packets.js?v=1.6';
+import { h, fill, setNote } from '../dom.js?v=1.7';
+import { api } from '../api.js?v=1.7';
+import { MESSAGES } from '../messages.js?v=1.7';
+import { makeRunner } from '../runner.js?v=1.7';
+import { cleanSignup, LIMITS, plateWords, giftDollars } from '../limits.js?v=1.7';
+import * as store from '../store.js?v=1.7';
+import { formatDrawDate } from '../dates.js?v=1.7';
+import { lamp } from './lamp.js?v=1.7';
+import { loadErrorBand } from './band.js?v=1.7';
+import { textField, markErrors, formErrorText } from './fields.js?v=1.7';
+import { lockerMapUrl, lockerSearchUrl } from '../lockermap.js?v=1.7';
+import { renderSending, renderReceiving, renderCovering } from './packets.js?v=1.7';
 
 const FACT_LABELS = ['Fun fact or something you like', 'Another fun fact or favorite', 'One more: a hobby, a treat, a wish'];
 
@@ -100,9 +100,9 @@ export function renderMe({ go, refreshHeader }) {
   }
 
   // How much a packet may cost, for the sign-up texts: the gift limit an admin set (from
-  // /api/me), else the fixed "$25 max" (as before v1.6).
+  // /api/me), else $25.
   function packetLimit() {
-    return me.giftLimit ? `within the gift limit of ${me.giftLimit}` : 'rated $25 max';
+    return `rated $${giftDollars(me.giftLimit)} max`;
   }
 
   function heading(text, extra) {
@@ -166,7 +166,7 @@ export function renderMe({ go, refreshHeader }) {
     const when = formatDrawDate(me.drawDate);
     fill(body,
       heading('You are on the exchange',
-        h('span', { class: `plate${me.giftLimit ? ' gift-limit' : ''}` }, plateWords(me.giftLimit, { plural: true }))),
+        h('span', { class: 'plate' }, plateWords(me.giftLimit, { plural: true }))),
       h('p', { class: 'connected' }, lamp('on'), energized()
         ? "You're connected. The grid is already energized, so an admin will wire you in."
         : `You're connected. The grid energizes ${when ? `on ${when}` : 'soon'}.`),
@@ -302,7 +302,7 @@ export function renderMe({ go, refreshHeader }) {
           h('div', { class: 'locker-side' },
             h('aside', { class: 'reminder' },
               'Your Secret Substation, picked at random from the group, and the admins will see this locker. ',
-              me.giftLimit ? `The gift limit is ${me.giftLimit}.` : 'Packets are rated $25 max.'),
+              `Packets are ${packetLimit()}.`),
             finder)),
         h('div', { class: 'action-row' },
           save,

@@ -4,15 +4,15 @@
 // another part is kept) and hands the fresh view to onChange, so the screen around it stays
 // current. Requests go through the switchboard's runner (runner.js): one busy guard for the
 // screen, and it reloads on a stale 409.
-import { h, fill, setNote, focusFirst } from '../dom.js?v=1.6';
-import { api } from '../api.js?v=1.6';
-import { MESSAGES } from '../messages.js?v=1.6';
-import { makeRunner } from '../runner.js?v=1.6';
-import { cleanPacket, LIMITS, SANTA_STATUSES, plateWords } from '../limits.js?v=1.6';
-import { statusLabel, statusLamp } from '../status.js?v=1.6';
-import { formatShortDate } from '../dates.js?v=1.6';
-import { lamp } from './lamp.js?v=1.6';
-import { textField, markErrors, confirmRow, formErrorText } from './fields.js?v=1.6';
+import { h, fill, setNote, focusFirst } from '../dom.js?v=1.7';
+import { api } from '../api.js?v=1.7';
+import { MESSAGES } from '../messages.js?v=1.7';
+import { makeRunner } from '../runner.js?v=1.7';
+import { cleanPacket, LIMITS, SANTA_STATUSES, plateWords } from '../limits.js?v=1.7';
+import { statusLabel, statusLamp } from '../status.js?v=1.7';
+import { formatShortDate } from '../dates.js?v=1.7';
+import { lamp } from './lamp.js?v=1.7';
+import { textField, markErrors, confirmRow, formErrorText } from './fields.js?v=1.7';
 
 const SAVE_HINT = 'Your Node sees the pickup code and notes.';
 
@@ -22,10 +22,9 @@ function rowsOf(pairs) {
 }
 
 // A Node as its Santa sees them: the name (after `label` when given), the "Updated" mark when
-// they changed their entries since, the nameplate data and the point of delivery, and the plate:
-// the fixed "$25 max" when no gift limit is set; with one, "Gift limit: <text>", or no plate at
-// all when `plate` is false (the Santa half, whose heading already says the gift limit).
-function nodeDetails(node, { label = null, headingId = null, giftLimit = '', plate = true } = {}) {
+// they changed their entries since, the nameplate data and the point of delivery, and the plate
+// ("Energy packet rated $N max", $25 when no gift limit is set).
+function nodeDetails(node, { label = null, headingId = null, giftLimit = null, plate = true } = {}) {
   const facts = Array.isArray(node.facts) ? node.facts : [];
   const locker = node.locker || {};
   const updated = formatShortDate(node.updatedAt);
@@ -39,14 +38,13 @@ function nodeDetails(node, { label = null, headingId = null, giftLimit = '', pla
       ['Locker address', String(locker.address ?? '')],
       locker.note ? ['Note', String(locker.note)] : null,
     ]),
-    (plate || !giftLimit) && plateLine(giftLimit),
+    plate && plateLine(giftLimit),
   ];
 }
 
-// A Node's plate: the gift limit when set, else the fixed "$25 max".
+// A Node's plate: the gift limit when set, else $25.
 function plateLine(giftLimit) {
-  return h('p', { class: 'plate-line' },
-    h('span', { class: `plate${giftLimit ? ' gift-limit' : ''}` }, plateWords(giftLimit)));
+  return h('p', { class: 'plate-line' }, h('span', { class: 'plate' }, plateWords(giftLimit)));
 }
 
 // The status controls and the pickup code and notes form of a packet the person sends or
@@ -151,21 +149,21 @@ function packetEditor({ packet, extra = {}, take, run, suffix = '' }) {
 
 export function renderSending(me, { onChange = () => {}, run = makeRunner() } = {}) {
   let sending = me.sending;
-  let giftLimit = me.giftLimit || '';
+  let giftLimit = me.giftLimit ?? null;
   const root = h('section', { class: 'half half-sending', 'aria-labelledby': 'sending-title' });
 
   // Keeps the latest view; false when this half is gone from it (the screen redraws then) or an
   // admin took the packet over meanwhile (this half redraws to say so). A gift limit changed
-  // meanwhile updates the heading's note and the plate in place, so typed text stays.
+  // meanwhile repaints the plate in place, so typed text stays.
   function take(next) {
     onChange(next);
     if (!next || !next.sending) return false;
     const takenOver = Boolean(next.sending.takenOver) && !sending.takenOver;
-    const limitChanged = (next.giftLimit || '') !== giftLimit;
+    const limitChanged = (next.giftLimit ?? null) !== giftLimit;
     sending = next.sending;
-    giftLimit = next.giftLimit || '';
+    giftLimit = next.giftLimit ?? null;
     if (takenOver) draw();
-    else if (limitChanged) paintLimit();
+    if (limitChanged) paintLimit();
     return !takenOver;
   }
 
@@ -189,34 +187,28 @@ export function renderSending(me, { onChange = () => {}, run = makeRunner() } = 
 
   function revealed() {
     return [
-      nodeDetails(sending.node, { label: 'Your Node: ', giftLimit, plate: false }),
+      nodeDetails(sending.node, { label: 'Your Node: ', plate: false }),
       packetEditor({ packet: () => sending, take, run }),
     ];
   }
 
-  // The heading, with the gift limit an admin set beside it (nothing when none is set).
-  const head = h('div', { class: 'heading-row' });
-  function drawHead() {
-    fill(head,
-      h('h2', { class: 'half-title', id: 'sending-title' }, 'You are a Secret Substation'),
-      giftLimit && h('span', { class: 'note gift-limit' }, plateWords(giftLimit)));
-  }
+  // The heading row's plate is kept, so a changed gift limit swaps exactly this node.
+  let plate = plateLine(giftLimit);
+  const head = h('div', { class: 'heading-row' },
+    h('h2', { class: 'half-title', id: 'sending-title' }, 'You are a Secret Substation'),
+    plate);
 
-  // After the gift limit changed: the heading's note, and the revealed Node's "$25 max" plate,
-  // shown only while no limit is set (the heading says the limit).
+  // After the gift limit changed: the plate in the heading row says the new limit, in place.
   function paintLimit() {
-    drawHead();
-    const old = root.querySelector('.plate-line');
-    if (old) old.remove();
-    const summary = root.querySelector('.summary');
-    if (!giftLimit && summary) summary.after(plateLine(''));
+    const repainted = plateLine(giftLimit);
+    plate.replaceWith(repainted);
+    plate = repainted;
   }
 
   function draw() {
     let content;
     if (sending.takenOver) content = h('p', { class: 'lede' }, MESSAGES.taken_over);
     else content = sending.revealed && sending.node ? revealed() : covered();
-    drawHead();
     fill(root, head, content);
   }
 
@@ -236,7 +228,7 @@ export function renderCovering(me, { onChange = () => {}, run = makeRunner(), no
   function block(first) {
     const nodeId = first.nodeId;
     let item = first;
-    let giftLimit = me.giftLimit || '';
+    let giftLimit = me.giftLimit ?? null;
     const headingId = `cover-node-${nodeId}`;
     const details = nodeDetails(item.node, { headingId, giftLimit });
     // The plate is the last item and always shown here; a changed gift limit swaps it in place.
@@ -248,8 +240,8 @@ export function renderCovering(me, { onChange = () => {}, run = makeRunner(), no
       const fresh = next && Array.isArray(next.covering) ? next.covering.find((c) => c.nodeId === nodeId) : null;
       if (!fresh) return false;
       item = fresh;
-      if ((next.giftLimit || '') !== giftLimit) {
-        giftLimit = next.giftLimit || '';
+      if ((next.giftLimit ?? null) !== giftLimit) {
+        giftLimit = next.giftLimit ?? null;
         const repainted = plateLine(giftLimit);
         plate.replaceWith(repainted);
         plate = repainted;

@@ -4,19 +4,19 @@
 // Control Center, in views/control.js: every answer in one table, with each Node's Secret
 // Substation and their packet's status and pickup code; Email Reminders, in views/reminders.js),
 // and Close season at the bottom.
-import { h, fill, screenBusy, setNote, plural, focusFirst } from '../dom.js?v=1.6';
-import { api } from '../api.js?v=1.6';
-import { messageFor, MESSAGES } from '../messages.js?v=1.6';
-import { makeRunner } from '../runner.js?v=1.6';
-import { cleanName, cleanGridCode, cleanGiftLimit, cleanEmail, LIMITS, CLOSE_PHRASE, DRAW_MIN } from '../limits.js?v=1.6';
-import * as store from '../store.js?v=1.6';
-import { formatWhen } from '../dates.js?v=1.6';
-import { lamp } from './lamp.js?v=1.6';
-import { loadErrorBand } from './band.js?v=1.6';
-import { confirmRow, copyText } from './fields.js?v=1.6';
-import { renderControlCenter } from './control.js?v=1.6';
-import { renderReminders } from './reminders.js?v=1.6';
-import { rosterEditor } from './roster-edit.js?v=1.6';
+import { h, fill, screenBusy, setNote, plural, focusFirst } from '../dom.js?v=1.7';
+import { api } from '../api.js?v=1.7';
+import { messageFor, MESSAGES } from '../messages.js?v=1.7';
+import { makeRunner } from '../runner.js?v=1.7';
+import { cleanName, cleanGridCode, cleanGiftLimit, cleanEmail, LIMITS, CLOSE_PHRASE, DRAW_MIN } from '../limits.js?v=1.7';
+import * as store from '../store.js?v=1.7';
+import { formatWhen } from '../dates.js?v=1.7';
+import { lamp } from './lamp.js?v=1.7';
+import { loadErrorBand } from './band.js?v=1.7';
+import { confirmRow, copyText } from './fields.js?v=1.7';
+import { renderControlCenter } from './control.js?v=1.7';
+import { renderReminders } from './reminders.js?v=1.7';
+import { rosterEditor } from './roster-edit.js?v=1.7';
 
 const RESET_ADMIN_NOTE = MESSAGES.is_admin;
 
@@ -171,21 +171,32 @@ export function renderAdmin({ go, refreshHeader }) {
     dateClear.addEventListener('click', () => saveDate(dateClear, null));
 
     // The gift limit Santas see beside their switchboard's Santa heading and on the board.
-    // Free text ("$25", "$20 to $30"); saving it empty clears it. The field takes a little more
-    // than the limit, so a long paste shows the error rather than being cut short.
+    // Whole dollars, 1 to 999, in a short box with a fixed "$" before it; saving it empty clears
+    // it. The field takes a few more characters than a limit, so a long paste shows the error
+    // rather than being cut short.
     const giftInput = h('input', {
-      id: 'a-gift', type: 'text', autocomplete: 'off', maxlength: LIMITS.giftLimitMax + 20,
-      'aria-describedby': 'a-gift-note',
+      id: 'a-gift', type: 'text', class: 'input-short', inputmode: 'numeric', autocomplete: 'off',
+      maxlength: String(LIMITS.giftLimitMax).length + 4, 'aria-describedby': 'a-gift-note',
     });
-    giftInput.value = data.giftLimit || '';
+    giftInput.value = data.giftLimit ? String(data.giftLimit) : '';
+    const giftField = h('span', { class: 'money-field' },
+      h('span', { class: 'money-sign', 'aria-hidden': 'true' }, '$'), giftInput);
     const giftNote = h('span', { id: 'a-gift-note', class: 'note', 'aria-live': 'polite' });
     const giftSave = h('button', { type: 'button', class: 'btn btn-primary' }, 'Save limit');
     const giftNoteSet = (text, tone) => setNote(giftNote, text, tone);
-    giftInput.addEventListener('input', () => giftNoteSet(''));
+    giftInput.addEventListener('input', () => {
+      giftNoteSet('');
+      giftInput.removeAttribute('aria-invalid');
+    });
 
     giftSave.addEventListener('click', async () => {
       const clean = cleanGiftLimit(giftInput.value);
-      if (!clean.ok) { giftNoteSet(clean.error, 'error'); giftInput.focus(); return; }
+      if (!clean.ok) {
+        giftNoteSet(clean.error, 'error');
+        giftInput.setAttribute('aria-invalid', 'true');
+        giftInput.focus();
+        return;
+      }
       if (clean.value === (data.giftLimit ?? null)) {
         giftNoteSet(clean.value ? 'That is already the gift limit.' : 'There is no gift limit to clear.', 'caution');
         return;
@@ -196,7 +207,7 @@ export function renderAdmin({ go, refreshHeader }) {
       if (!res.ok) return;
       const { giftLimit } = res.value;
       data.giftLimit = giftLimit;
-      giftInput.value = giftLimit || '';
+      giftInput.value = giftLimit ? String(giftLimit) : '';
       giftNoteSet(giftLimit ? 'Saved. Santas see it on their switchboard and the board.' : 'Cleared. Santas see no gift limit.', 'ok');
     });
 
@@ -210,7 +221,7 @@ export function renderAdmin({ go, refreshHeader }) {
         h('div', { class: 'inline-row' }, dateInput, dateSave, dateClear, dateNote)),
       h('div', { class: 'setting' },
         h('label', { for: 'a-gift' }, 'Gift limit'),
-        h('div', { class: 'inline-row' }, giftInput, giftSave, giftNote)));
+        h('div', { class: 'inline-row' }, giftField, giftSave, giftNote)));
   }
 
   // ---------- roster ----------
