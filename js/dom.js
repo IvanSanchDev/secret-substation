@@ -70,6 +70,29 @@ export function setNote(el, text, tone, extraClass) {
   fill(el, text || '');
 }
 
+// The observer that keeps each CSS variable, by its name: { el, observer }.
+const tracked = new Map();
+
+// Keeps the CSS variable `name` on the page at `el`'s real height while it is on the page: what
+// sticks or scrolls under a frozen bar needs it, and a bar can wrap. One observer per variable: a
+// redraw that tracks a new element in its place stops the old one's, and the same element again
+// changes nothing. The variable is set only when the height changed. No observer, no variable:
+// app.css has a fallback for each.
+export function trackHeight(el, name) {
+  if (!el || typeof ResizeObserver !== 'function') return;
+  const old = tracked.get(name);
+  if (old && old.el === el) return;
+  if (old) old.observer.disconnect();
+  const root = document.documentElement;
+  const observer = new ResizeObserver(() => {
+    if (!el.offsetHeight) return;
+    const value = `${el.offsetHeight}px`;
+    if (root.style.getPropertyValue(name) !== value) root.style.setProperty(name, value);
+  });
+  observer.observe(el);
+  tracked.set(name, { el, observer });
+}
+
 // Focuses the first element found under `root` for the selectors, tried in order, and returns it.
 // With no match it returns null and focuses nothing.
 export function focusFirst(root, ...selectors) {

@@ -2,11 +2,11 @@
 // and an optional email), and the Change/Edit Roster box (one line per person: a name, or a name
 // and an address), which asks first, with a ticked checkbox per name, before adding names that are
 // not on the roster yet.
-import { h, fill, setNote, focusFirst } from '../dom.js?v=1.7';
-import { api } from '../api.js?v=1.7';
-import { messageFor } from '../messages.js?v=1.7';
-import { cleanName, cleanEmail, parseAddressLines, LIMITS } from '../limits.js?v=1.7';
-import { nameKey } from '../names.js?v=1.7';
+import { h, fill, setNote, focusFirst } from '../dom.js?v=2.0';
+import { api } from '../api.js?v=2.0';
+import { messageFor } from '../messages.js?v=2.0';
+import { cleanName, cleanEmail, parseAddressLines, LIMITS } from '../limits.js?v=2.0';
+import { nameKey } from '../names.js?v=2.0';
 
 const ADDED_NOTE = 'Added. They set their own switching key when they first sign in.';
 const NEW_NAMES_TEXT = 'These names are not on the roster. Tick the ones to add as new Nodes.';

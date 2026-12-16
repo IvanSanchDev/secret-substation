@@ -1,22 +1,23 @@
 // The admin page: in test mode the demo Nodes panel, then the grid code, energize date and gift limit, the
-// draw (Energize the grid, Undo draw), three tabs (Roster: Add Node and Change/Edit Roster, in
+// draw (Energize the grid, Undo draw), four tabs (Roster: Add Node and Change/Edit Roster, in
 // views/roster-edit.js, then rename, remove, admins, key resets and emails per row;
 // Control Center, in views/control.js: every answer in one table, with each Node's Secret
-// Substation and their packet's status and pickup code; Email Reminders, in views/reminders.js),
-// and Close season at the bottom.
-import { h, fill, screenBusy, setNote, plural, focusFirst } from '../dom.js?v=1.7';
-import { api } from '../api.js?v=1.7';
-import { messageFor, MESSAGES } from '../messages.js?v=1.7';
-import { makeRunner } from '../runner.js?v=1.7';
-import { cleanName, cleanGridCode, cleanGiftLimit, cleanEmail, LIMITS, CLOSE_PHRASE, DRAW_MIN } from '../limits.js?v=1.7';
-import * as store from '../store.js?v=1.7';
-import { formatWhen } from '../dates.js?v=1.7';
-import { lamp } from './lamp.js?v=1.7';
-import { loadErrorBand } from './band.js?v=1.7';
-import { confirmRow, copyText } from './fields.js?v=1.7';
-import { renderControlCenter } from './control.js?v=1.7';
-import { renderReminders } from './reminders.js?v=1.7';
-import { rosterEditor } from './roster-edit.js?v=1.7';
+// Substation and their packet's status and pickup code; Email Reminders, in views/reminders.js;
+// Project Sponsor, in views/sponsor.js: one card per request), and Close season at the bottom.
+import { h, fill, screenBusy, setNote, plural, focusFirst, trackHeight } from '../dom.js?v=2.0';
+import { api } from '../api.js?v=2.0';
+import { messageFor, MESSAGES } from '../messages.js?v=2.0';
+import { makeRunner } from '../runner.js?v=2.0';
+import { cleanName, cleanGridCode, cleanGiftLimit, cleanEmail, LIMITS, CLOSE_PHRASE, DRAW_MIN } from '../limits.js?v=2.0';
+import * as store from '../store.js?v=2.0';
+import { formatWhen } from '../dates.js?v=2.0';
+import { lamp } from './lamp.js?v=2.0';
+import { loadErrorBand } from './band.js?v=2.0';
+import { confirmRow, copyText } from './fields.js?v=2.0';
+import { renderControlCenter } from './control.js?v=2.0';
+import { renderReminders } from './reminders.js?v=2.0';
+import { rosterEditor } from './roster-edit.js?v=2.0';
+import { renderSponsorTab } from './sponsor.js?v=2.0';
 
 const RESET_ADMIN_NOTE = MESSAGES.is_admin;
 
@@ -247,6 +248,7 @@ export function renderAdmin({ go, refreshHeader }) {
     drawRoster();
     drawAnswers();
     drawReminders();
+    showSponsorCount();
     return true;
   }
 
@@ -498,6 +500,33 @@ export function renderAdmin({ go, refreshHeader }) {
     fill(remindersWrap, renderReminders({ data, drafts: reminderDrafts, run }));
   }
 
+  // ---------- Project Sponsor ----------
+
+  // The tab is in views/sponsor.js. It reads its requests when it opens (not with the page), and
+  // each of its answers gives the count; until then it comes from the admin state (showSponsorCount).
+  // The count shows on the tab ("Project Sponsor (2)") and in the header ("Admin (2)").
+  let sponsorWaiting = 0;
+  const sponsorTab = renderSponsorTab({
+    run,
+    me: myId(),
+    onCount: (n) => setSponsorCount(n),
+    onDenied: handleNotAdmin,
+  });
+  const sponsorLabel = () => (sponsorWaiting > 0 ? `Project Sponsor (${sponsorWaiting})` : 'Project Sponsor');
+  let sponsorButton = null; // the tab's button, once the tabs are drawn
+  function setSponsorCount(n) {
+    sponsorWaiting = Number.isSafeInteger(n) && n > 0 ? n : 0;
+    if (sponsorButton) fill(sponsorButton, sponsorLabel());
+    refreshHeader({ sponsorWaiting });
+  }
+
+  // The count the admin state gives; from an older Worker without it, the Waiting requests on the
+  // people's rows (`sponsor`: the state of the request whose Node they are).
+  function showSponsorCount() {
+    const waiting = () => (data.phase === 'drawn' ? data.people.filter((p) => p.sponsor === 'waiting').length : 0);
+    setSponsorCount(Number.isSafeInteger(data.sponsorWaiting) ? data.sponsorWaiting : waiting());
+  }
+
   // ---------- the draw ----------
 
   const drawWrap = h('div', { class: 'draw-wrap' });
@@ -694,14 +723,17 @@ export function renderAdmin({ go, refreshHeader }) {
       h('div', { class: 'inline-row' }, input, button, note));
   }
 
-  // ---------- tabs: Roster, Control Center and Email Reminders ----------
+  // ---------- tabs: Roster, Control Center, Email Reminders and Project Sponsor ----------
 
-  // Three tabs; the selected one's panel shows below and the others are hidden. Arrow keys, Home
-  // and End move between them (and select), as in a standard tab list.
+  // Four tabs; the selected one's panel shows below and the others are hidden. Arrow keys, Home
+  // and End move between them (and select), as in a standard tab list. Opening Project Sponsor
+  // reads its requests and shows its Reload at the right end of the bar. The bar stays under the
+  // header when the page scrolls past it (app.css, from the two real heights).
   const TABS = [
     { key: 'roster', label: 'Roster', id: 'tab-roster', panel: 'panel-roster' },
     { key: 'control', label: 'Control Center', id: 'tab-control', panel: 'panel-control' },
     { key: 'reminders', label: 'Email Reminders', id: 'tab-reminders', panel: 'panel-reminders' },
+    { key: 'sponsor', label: 'Project Sponsor', id: 'tab-sponsor', panel: 'panel-sponsor' },
   ];
 
   function tabsSection() {
@@ -711,12 +743,14 @@ export function renderAdmin({ go, refreshHeader }) {
         type: 'button', class: 'admin-tab', role: 'tab', id: t.id, 'aria-controls': t.panel,
         'aria-selected': selected ? 'true' : 'false', tabindex: selected ? '0' : '-1',
         onclick: () => select(t.key),
-      }, t.label);
+      }, t.key === 'sponsor' ? sponsorLabel() : t.label);
     });
+    sponsorButton = buttons[TABS.findIndex((t) => t.key === 'sponsor')];
     const panels = {
       roster: [editor.row(), editor.addWrap, editor.editWrap, rosterWrap],
       control: [controlWrap],
       reminders: [remindersWrap],
+      sponsor: [sponsorTab.el],
     };
     const panelEls = TABS.map((t) => h('div', {
       id: t.panel, role: 'tabpanel', 'aria-labelledby': t.id, class: 'admin-tab-panel',
@@ -724,6 +758,7 @@ export function renderAdmin({ go, refreshHeader }) {
     }, panels[t.key]));
 
     function select(key, focus) {
+      const was = tab;
       tab = key;
       TABS.forEach((t, i) => {
         const selected = t.key === key;
@@ -731,7 +766,16 @@ export function renderAdmin({ go, refreshHeader }) {
         buttons[i].setAttribute('tabindex', selected ? '0' : '-1');
         panelEls[i].hidden = !selected;
       });
-      if (focus) buttons[TABS.findIndex((t) => t.key === key)].focus();
+      sponsorTab.tools.hidden = key !== 'sponsor';
+      if (key !== was) startPanel(panelEls[TABS.findIndex((t) => t.key === key)]);
+      if (focus) buttons[TABS.findIndex((t) => t.key === key)].focus({ preventScroll: true });
+      if (key === 'sponsor' && was !== 'sponsor') sponsorTab.refresh();
+    }
+
+    // With the bar frozen the page is somewhere down the old tab: the new one starts at its top.
+    function startPanel(el) {
+      if (!el.getBoundingClientRect || el.getBoundingClientRect().top >= bar.getBoundingClientRect().bottom) return;
+      el.scrollIntoView({ block: 'start' });
     }
 
     const list = h('div', { class: 'admin-tabs', role: 'tablist', 'aria-label': 'Nodes' }, buttons);
@@ -747,7 +791,10 @@ export function renderAdmin({ go, refreshHeader }) {
       event.preventDefault();
       select(TABS[next].key, true);
     });
-    return h('div', { class: 'admin-tabs-wrap' }, list, panelEls);
+    sponsorTab.tools.hidden = tab !== 'sponsor';
+    const bar = h('div', { class: 'admin-tabs-bar' }, list, sponsorTab.tools);
+    trackHeight(bar, '--tabs-h');
+    return h('div', { class: 'admin-tabs-wrap' }, bar, panelEls);
   }
 
   // ---------- whole page ----------
@@ -784,6 +831,8 @@ export function renderAdmin({ go, refreshHeader }) {
     drawRoster();
     drawAnswers();
     drawReminders();
+    showSponsorCount();
+    if (tab === 'sponsor') sponsorTab.refresh(); // the phase changed: the requests too
   }
 
   async function load() {

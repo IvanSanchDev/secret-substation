@@ -4,17 +4,34 @@
 // another part is kept) and hands the fresh view to onChange, so the screen around it stays
 // current. Requests go through the switchboard's runner (runner.js): one busy guard for the
 // screen, and it reloads on a stale 409.
-import { h, fill, setNote, focusFirst } from '../dom.js?v=1.7';
-import { api } from '../api.js?v=1.7';
-import { MESSAGES } from '../messages.js?v=1.7';
-import { makeRunner } from '../runner.js?v=1.7';
-import { cleanPacket, LIMITS, SANTA_STATUSES, plateWords } from '../limits.js?v=1.7';
-import { statusLabel, statusLamp } from '../status.js?v=1.7';
-import { formatShortDate } from '../dates.js?v=1.7';
-import { lamp } from './lamp.js?v=1.7';
-import { textField, markErrors, confirmRow, formErrorText } from './fields.js?v=1.7';
+import { h, fill, setNote, focusFirst } from '../dom.js?v=2.0';
+import { api } from '../api.js?v=2.0';
+import { MESSAGES, messageFor } from '../messages.js?v=2.0';
+import { makeRunner } from '../runner.js?v=2.0';
+import { cleanPacket, LIMITS, SANTA_STATUSES, SPONSOR_LOCKED, plateWords } from '../limits.js?v=2.0';
+import { statusLabel, statusLamp } from '../status.js?v=2.0';
+import { formatShortDate } from '../dates.js?v=2.0';
+import { lamp } from './lamp.js?v=2.0';
+import { textField, markErrors, confirmRow, formErrorText } from './fields.js?v=2.0';
+import { renderSponsorBox } from './sponsor-box.js?v=2.0';
 
 const SAVE_HINT = 'Your Node sees the pickup code and notes.';
+const HANDLED = 'Handled by Project Sponsor';
+
+// The stale refusals that are about the Project Sponsor: after the reload, the screen says why.
+const SPONSOR_CODES = ['buying', 'bought', 'sponsored', 'sponsor_not_claimed'];
+
+// What a stale 409 does: `reload(note)` with the words of a refusal about the Project Sponsor, or
+// without for any other. Without `reload`, what the runner's screen says.
+const staleWith = (reload) => (reload
+  ? (err) => reload(SPONSOR_CODES.includes(err.code) ? messageFor(err) : '')
+  : undefined);
+
+// Whether the Project Sponsor has claimed or bought this packet's gift (then its status and pickup
+// code are theirs, and the Santa, or the admin covering the Node, keeps only the notes). The Santa
+// half reads its request (`sponsor`); a covered Node carries the flag `sponsorLocked` alone.
+const isLocked = (packet) => Boolean(packet
+  && (packet.sponsorLocked === true || (packet.sponsor && SPONSOR_LOCKED.includes(packet.sponsor.state))));
 
 function rowsOf(pairs) {
   return h('dl', { class: 'summary' }, pairs.filter(Boolean).map(([term, value]) => h('div', { class: 'summary-row' },
@@ -51,9 +68,14 @@ function plateLine(giftLimit) {
 // covers, saved with PUT /api/me/sending. `packet()` reads the packet as it is now; `extra` goes
 // into every request body (a covered packet's nodeId); `take(next)` keeps the fresh view and
 // returns false when this packet is gone from it (the screen redraws then); `suffix` keeps the
-// ids unique when several packets are on the screen.
-function packetEditor({ packet, extra = {}, take, run, suffix = '' }) {
+// ids unique when several packets are on the screen. `onStale(err)`: what a stale 409 does,
+// else the runner's own. From Claimed on (isLocked), the status and pickup code
+// are read-only values and Save sends the notes alone (the Worker refuses the rest: 409 sponsored).
+// Returns `els`, what to show, and `relock()`, which draws the status and pickup code again after
+// the lock changed elsewhere on the screen (the Project Sponsor box); typed notes stay.
+function packetEditor({ packet, extra = {}, take, run, suffix = '', onStale }) {
   const titleId = `status-title${suffix}`;
+  const stale = onStale ? { onStale } : {};
 
   // The result note sits beside the "Packet status" heading, so it never pushes the buttons down.
   // The Santa sets Generating, In Transmission or Delivered. Received is the Node's to set: once
@@ -62,12 +84,12 @@ function packetEditor({ packet, extra = {}, take, run, suffix = '' }) {
   const statusNote = h('span', { class: 'note', 'aria-live': 'polite' });
   function paintStatus() {
     const { status } = packet();
-    if (status === 'energized') {
+    if (status === 'energized' || isLocked(packet())) {
       setNote(statusNote, '');
       row.classList.add('status-fixed');
       fill(row,
         h('span', { class: 'readout' }, lamp(statusLamp(status)), h('strong', {}, statusLabel(status))),
-        h('span', { class: 'note' }, MESSAGES.received));
+        h('span', { class: 'note' }, status === 'energized' ? MESSAGES.received : HANDLED));
       return;
     }
     row.classList.remove('status-fixed');
@@ -85,7 +107,7 @@ function packetEditor({ packet, extra = {}, take, run, suffix = '' }) {
       return;
     }
     // A stale 409 (received: the Node confirmed since this screen loaded) reloads the switchboard.
-    const res = await run(button, () => api.put('/api/me/sending', { status: key, ...extra }), { label: 'Saving...', note: statusNote });
+    const res = await run(button, () => api.put('/api/me/sending', { status: key, ...extra }), { label: 'Saving...', note: statusNote, ...stale });
     if (res.skipped) return; // skipped: another request from this screen is running, and busy left this button alone
     if (res.stale) return; // the switchboard is reloading
     if (res.ok && !take(res.value)) return;
@@ -102,6 +124,22 @@ function packetEditor({ packet, extra = {}, take, run, suffix = '' }) {
     id: `p-notes${suffix}`, label: 'Notes for your Node', max: LIMITS.packetNotesMax, value: packet().notes, tag: 'textarea', attrs: { rows: 3 },
   });
   const fields = { pickupCode: code, notes };
+  // The pickup code: its field, or while locked the value read-only (the field is kept aside, so
+  // it comes back as it was if the request returns to Waiting).
+  const codeSlot = h('div', { class: 'code-slot' });
+  function paintCode() {
+    if (!isLocked(packet())) {
+      fill(codeSlot, code.el);
+      return;
+    }
+    const value = packet().pickupCode;
+    fill(codeSlot, h('div', { class: 'field' },
+      h('div', { class: 'field-head' }, h('span', { class: 'field-label' }, 'Pickup code'), h('span', { class: 'field-hint' }, HANDLED)),
+      h('p', { class: 'readonly-value' }, value
+        ? h('span', { class: 'pickup-code' }, String(value))
+        : h('span', { class: 'muted' }, 'No pickup code yet.'))));
+  }
+  paintCode();
   const note = h('span', { class: 'note', 'aria-live': 'polite' }, SAVE_HINT);
   const save = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Save');
   const hint = () => { if (!note.classList.contains('error')) setNote(note, SAVE_HINT); };
@@ -110,7 +148,9 @@ function packetEditor({ packet, extra = {}, take, run, suffix = '' }) {
 
   async function submit(event) {
     event.preventDefault();
-    const clean = cleanPacket({ pickupCode: code.control.value, notes: notes.control.value });
+    const clean = cleanPacket(isLocked(packet())
+      ? { notes: notes.control.value }
+      : { pickupCode: code.control.value, notes: notes.control.value });
     if (!clean.ok) {
       markErrors(fields, clean.errors);
       setNote(note, 'Fix the marked fields to save.', 'error');
@@ -121,13 +161,15 @@ function packetEditor({ packet, extra = {}, take, run, suffix = '' }) {
       label: 'Saving...',
       note,
       onError: (err) => setNote(note, formErrorText(fields, err), 'error'),
+      ...stale,
     });
     if (res.skipped) {
       setNote(note, SAVE_HINT); // skipped: another request from this screen was running
       return;
     }
     if (!res.ok || !take(res.value)) return;
-    paintStatus(); // the Node may have confirmed meanwhile
+    paintStatus(); // the Node may have confirmed meanwhile, or the Project Sponsor claimed it
+    paintCode();
     code.control.value = packet().pickupCode;
     notes.control.value = packet().notes;
     code.counter();
@@ -135,36 +177,82 @@ function packetEditor({ packet, extra = {}, take, run, suffix = '' }) {
     setNote(note, `Saved. ${SAVE_HINT}`, 'ok');
   }
 
-  return [
+  function relock() {
+    code.control.value = packet().pickupCode;
+    code.counter();
+    paintStatus();
+    paintCode();
+  }
+
+  const els = [
     h('div', { class: 'sub-head' }, h('h4', { class: 'sub-title', id: titleId }, 'Packet status'), statusNote),
     row,
     h('h4', { class: 'sub-title' }, 'For your Node'),
     h('form', { class: 'packet-form', onsubmit: submit, novalidate: true },
-      h('div', { class: 'fieldset' }, code.el, notes.el),
+      h('div', { class: 'fieldset' }, codeSlot, notes.el),
       h('div', { class: 'action-row' }, save, note)),
   ];
+  return { els, relock };
 }
 
 // ---------- The Santa half ----------
 
-export function renderSending(me, { onChange = () => {}, run = makeRunner() } = {}) {
+// `reload(note)`: reads the switchboard again with `note` for the Project Sponsor box (me.js);
+// without it a stale 409 does what the runner's screen says. `sponsorNote`: words for the box
+// when it is first drawn (why the switchboard was read again).
+export function renderSending(me, { onChange = () => {}, run = makeRunner(), reload = null, sponsorNote = '' } = {}) {
   let sending = me.sending;
   let giftLimit = me.giftLimit ?? null;
   const root = h('section', { class: 'half half-sending', 'aria-labelledby': 'sending-title' });
+  const onStale = staleWith(reload);
 
-  // Keeps the latest view; false when this half is gone from it (the screen redraws then) or an
-  // admin took the packet over meanwhile (this half redraws to say so). A gift limit changed
-  // meanwhile repaints the plate in place, so typed text stays.
-  function take(next) {
+  // The Project Sponsor box and the request it shows, so a fresh view from elsewhere (a save of
+  // the notes) redraws it only when the request changed.
+  let box = null;
+  let shown = '';
+  let editor = null; // the packet's status, pickup code and notes (packetEditor), while revealed
+  const sponsorKey = () => JSON.stringify(sending.sponsor ?? null);
+  function sponsorBox(note = '') {
+    shown = sponsorKey();
+    box = renderSponsorBox({
+      sponsor: sending.sponsor ?? null, run, onStale, note,
+      onView: (next) => {
+        const kept = take(next, { fromBox: true });
+        shown = sponsorKey();
+        return kept;
+      },
+    });
+    return box;
+  }
+
+  // Keeps the latest view; false when this half is gone from it (the screen redraws then), or an
+  // admin took the packet over or it points to another Node meanwhile (this half redraws to say
+  // so, with the focus on Reveal, as the pressed button is gone; only when the focus was in this
+  // half, or nowhere, when the answer came: a person who moved on keeps theirs). A gift limit
+  // changed meanwhile repaints the plate in place, so typed text stays; so does a request that
+  // changed (the box alone is drawn again), unless the box itself sent the request (`fromBox`):
+  // its answer may lock or free the status and pickup code instead (a request gone or released
+  // meanwhile).
+  function take(next, { fromBox = false } = {}) {
+    const active = document.activeElement;
+    const focusHere = !active || active === document.body || root.contains(active);
     onChange(next);
     if (!next || !next.sending) return false;
-    const takenOver = Boolean(next.sending.takenOver) && !sending.takenOver;
+    const replaced = (Boolean(next.sending.takenOver) && !sending.takenOver)
+      || (Boolean(sending.revealed) && !next.sending.takenOver && !next.sending.revealed);
+    const wasLocked = isLocked(sending);
     const limitChanged = (next.giftLimit ?? null) !== giftLimit;
     sending = next.sending;
     giftLimit = next.giftLimit ?? null;
-    if (takenOver) draw();
+    if (replaced) draw();
     if (limitChanged) paintLimit();
-    return !takenOver;
+    if (replaced) {
+      if (focusHere) focusFirst(root, '.action-row .btn'); // Reveal (none when taken over)
+      return false;
+    }
+    if (fromBox && editor && isLocked(sending) !== wasLocked) editor.relock();
+    if (!fromBox && box && sponsorKey() !== shown) box.replaceWith(sponsorBox());
+    return true;
   }
 
   // Before Reveal. After Wire in, Take out or Hand back re-pointed the packet, the line says the
@@ -185,10 +273,13 @@ export function renderSending(me, { onChange = () => {}, run = makeRunner() } = 
     ];
   }
 
-  function revealed() {
+  // The Project Sponsor box sits under the packet's status, pickup code and notes.
+  function revealed(note) {
+    editor = packetEditor({ packet: () => sending, take, run, onStale });
     return [
       nodeDetails(sending.node, { label: 'Your Node: ', plate: false }),
-      packetEditor({ packet: () => sending, take, run }),
+      editor.els,
+      sponsorBox(note),
     ];
   }
 
@@ -205,25 +296,30 @@ export function renderSending(me, { onChange = () => {}, run = makeRunner() } = 
     plate = repainted;
   }
 
-  function draw() {
+  function draw(note = '') {
     let content;
+    box = null;
+    editor = null;
     if (sending.takenOver) content = h('p', { class: 'lede' }, MESSAGES.taken_over);
-    else content = sending.revealed && sending.node ? revealed() : covered();
+    else content = sending.revealed && sending.node ? revealed(note) : covered();
     fill(root, head, content);
   }
 
-  draw();
+  draw(sponsorNote);
   return root;
 }
 
 // ---------- Nodes you cover ----------
 
 // The Nodes an admin took over as Santa (`me.covering`), one block each, already revealed, with
-// the same status, pickup code and notes controls as the Santa half; each saves with its Node's
-// id. Every id in a block ends in that id, so they stay unique beside the Santa half. `note`
-// (when a Node was handed back meanwhile) shows under the heading, also when no Node is left.
-export function renderCovering(me, { onChange = () => {}, run = makeRunner(), note = '' } = {}) {
+// the same status, pickup code and notes controls as the Santa half (locked the same way while the
+// Project Sponsor has claimed or bought the gift); each saves with its Node's id. Every id in a block ends in
+// that id, so they stay unique beside the Santa half. `note` (a Node was handed back meanwhile, or
+// the Project Sponsor claimed a gift) shows beside the heading, also when no Node is left.
+// `reload(note)`: reads the switchboard again with `note` for that place (me.js).
+export function renderCovering(me, { onChange = () => {}, run = makeRunner(), reload = null, note = '' } = {}) {
   const items = Array.isArray(me.covering) ? me.covering : [];
+  const onStale = staleWith(reload);
 
   function block(first) {
     const nodeId = first.nodeId;
@@ -250,7 +346,7 @@ export function renderCovering(me, { onChange = () => {}, run = makeRunner(), no
     };
     return h('section', { class: 'cover-block', 'aria-labelledby': headingId },
       details,
-      packetEditor({ packet: () => item, extra: { nodeId }, take, run, suffix: `-${nodeId}` }));
+      packetEditor({ packet: () => item, extra: { nodeId }, take, run, onStale, suffix: `-${nodeId}` }).els);
   }
 
   return h('section', { class: 'half covering', 'aria-labelledby': 'covering-title' },

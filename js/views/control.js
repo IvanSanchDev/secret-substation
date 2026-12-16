@@ -8,22 +8,24 @@
 // and Hand back, each through a confirm in a window in the middle of the screen (Switch, on a
 // Node's row, first asks there for the Node's new Substation, then confirms), with the result
 // noted beside the row (a Switch's result shows as the "Switched" badges instead).
-import { h, fill, setNote, focusFirst } from '../dom.js?v=1.7';
-import { api } from '../api.js?v=1.7';
-import { messageFor } from '../messages.js?v=1.7';
-import { statusLabel, statusLamp } from '../status.js?v=1.7';
-import { formatNumericDate } from '../dates.js?v=1.7';
-import { SHOW_OPTIONS, controlRows, isWaiting } from '../control.js?v=1.7';
-import { lamp } from './lamp.js?v=1.7';
-import { byName } from '../names.js?v=1.7';
-import { actionIcon } from '../icons.js?v=1.7';
+import { h, fill, setNote, focusFirst } from '../dom.js?v=2.0';
+import { api } from '../api.js?v=2.0';
+import { messageFor } from '../messages.js?v=2.0';
+import { statusLabel, statusLamp } from '../status.js?v=2.0';
+import { formatNumericDate } from '../dates.js?v=2.0';
+import { SPONSOR_LOCKED } from '../limits.js?v=2.0';
+import { SHOW_OPTIONS, controlRows, isWaiting } from '../control.js?v=2.0';
+import { lamp } from './lamp.js?v=2.0';
+import { byName } from '../names.js?v=2.0';
+import { actionIcon } from '../icons.js?v=2.0';
 
 // The row notes key for a note about the whole table (a person id is never this string).
 const TABLE_NOTE = 'table';
 
 // The five loop changes, keyed by their Worker route: the button, the confirm (Claude's call on
-// the words), the busy label and the row note after a 200 (none for a Switch: v1.7 shows the
-// "Switched" badge on the changed rows instead).
+// the words; with `points`, what will happen as a list under the question), the busy label and the
+// row note after a 200 (none for a Switch: v1.7 shows the "Switched" badge on the changed rows
+// instead).
 const ACTIONS = {
   'wire-in': {
     button: 'Wire in',
@@ -35,8 +37,21 @@ const ACTIONS = {
   'take-out': {
     button: 'Take out',
     // Taking X out turns "W to X, X to Y" into "W to Y", so it is Y (X's Node) whose chat is
-    // cleared and who sees the change; `node` is that row, null when a cover hides it.
-    question: (name, node) => `Take ${name} out of the loop? Their Santa gives to their Node instead, and their answer becomes No. ${node ? node.name : 'Their Node'}'s chat is cleared and they see that their Secret Substation changed.`,
+    // cleared and who sees the change; `node` is that row, null when a cover hides it. v2.0: when
+    // the Project Sponsor claimed or bought X's gift (`sponsor` on X's row), the request goes with
+    // X, so the last point says to cancel or return the order.
+    question: (name) => `Take ${name} out of the loop?`,
+    points: (name, node, sponsor) => {
+      const theirNode = node ? node.name : 'Their Node';
+      return [
+        'Their Santa gives to their Node instead.',
+        'Their answer becomes No.',
+        `${theirNode}'s chat is cleared.`,
+        `${theirNode} sees that their Secret Substation changed.`,
+        SPONSOR_LOCKED.includes(sponsor)
+          && `The Project Sponsor has claimed or already bought ${name}'s gift. Cancel or return the Amazon order.`,
+      ].filter(Boolean);
+    },
     yes: 'Yes, take out',
     busy: 'Taking out...',
     done: 'Taken out. Their answer is now No.',
@@ -477,9 +492,13 @@ export function renderControlCenter(data, ctx = {}) {
       }
     });
     here.dialog.setAttribute('aria-describedby', 'cc-window-text');
+    const said = { id: 'cc-window-text', class: 'cc-window-text' };
+    const question = action.question(p.name);
     fill(here.body,
       kind === 'switch' && switchTable(preview.changes),
-      h('p', { id: 'cc-window-text', class: 'cc-window-text' }, action.question(p.name, kind === 'take-out' ? outgoing(p) : null)),
+      action.points
+        ? h('div', said, h('p', {}, question), h('ul', {}, action.points(p.name, outgoing(p), p.sponsor).map((point) => h('li', {}, point))))
+        : h('p', said, question),
       h('div', { class: 'action-row cc-window-buttons' }, yes, cancel, note));
     cancel.focus();
   }

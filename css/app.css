@@ -20,6 +20,13 @@
   --green-text: #136B33;
   --red-text: #A61B1B;
   --amber-text: #7A4A00;
+  --side-santa: #B3191F;    /* a chat name's color: the Substation red, the Node green, admins gold */
+  --side-node: #136B33;
+  --side-admin: #866200;
+  --state-waiting: #1A5FB4; /* the Project Sponsor group headings: who acts next, or what happened */
+  --state-claimed: #866200;
+  --state-bought: #136B33;
+  --state-sent-back: #B3191F;
   --focus: #1A5FB4;
   --btn: #FFFFFF;
   --btn-edge: #8C9BAA;
@@ -74,6 +81,13 @@
     --green-text: #7EE2A0;
     --red-text: #FF9C9C;
     --amber-text: #F5C25B;
+    --side-santa: #FF7A7A;
+    --side-node: #5CDB86;
+    --side-admin: #FFD24A;
+    --state-waiting: #7FB2F0;
+    --state-claimed: #FFD24A;
+    --state-bought: #5CDB86;
+    --state-sent-back: #FF7A7A;
     --focus: #7FB2F0;
     --btn: #1A304D;
     --btn-edge: #46668A;
@@ -117,6 +131,21 @@
 html { -webkit-text-size-adjust: 100%; scroll-padding-top: 6.5rem; }
 @media (max-width: 660px) {
   html { scroll-padding-top: 8rem; }
+}
+/* The admin page with its tab bar: the header and the frozen bar under it, at their real heights
+   (trackHeight in dom.js sets both), with a little air. */
+html:has(.admin-tabs-bar) { scroll-padding-top: calc(var(--top-h, 8rem) + var(--tabs-h, 3rem) + 17px); }
+/* The frozen header and tab bar lie inside that padding, so the browser would take a control in them
+   for a hidden one and scroll the page when Tab reaches it. This takes the padding back for them (the
+   admin page's, the largest of the three). */
+.top :is(a, button),
+.admin-tabs-bar :is(button, .note) { scroll-margin-top: calc(-1 * (var(--top-h, 8rem) + var(--tabs-h, 3rem) + 17px)); }
+/* While Reload's note hangs below the bar (sp-note-hangs, wide screens only), it covers the page
+   too: its real height (--sp-note-h, set by sponsor.js) joins the padding. */
+@media (min-width: 601px) {
+  html:has(.sp-note-hangs .note:not(:empty)) {
+    scroll-padding-top: calc(var(--top-h, 8rem) + var(--tabs-h, 3rem) + var(--sp-note-h, 3rem) + 17px);
+  }
 }
 
 /* A column at least the screen tall: main takes the spare height, so the snow bank after it
@@ -728,6 +757,34 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
 .covering { margin-top: 16px; }
 .cover-block { margin-top: 18px; padding-top: 4px; border-top: 2px solid var(--line); }
 
+/* Once the Project Sponsor has claimed the gift (v2.0): the pickup code as a read-only value, its
+   label styled as the field labels, with "Handled by Project Sponsor" beside it. */
+.field-label { display: block; font-weight: 600; }
+.readonly-value { margin: 2px 0 0; min-height: 1.6em; overflow-wrap: anywhere; }
+
+/* The Santa's Project Sponsor box (v2.0): under the packet's form, set off like "Your entries". */
+.sponsor-box { margin-top: 22px; padding-top: 4px; border-top: 2px solid var(--line); }
+.sponsor-box .sub-head { margin-top: 12px; }
+.sponsor-box .lede { margin-top: 0; }
+.sponsor-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 4px 0 0; }
+.sponsor-state:focus { outline: none; }   /* focused by script only, when no button is left */
+.sponsor-state .readout strong { font: 700 1.15rem/1.2 var(--display); }
+.sponsor-reason { display: block; margin: 8px 0 0; overflow-wrap: anywhere; }
+.sponsor-box .summary { margin-top: 10px; }
+.sponsor-link { overflow-wrap: anywhere; }
+a.sponsor-link { color: var(--text); font-weight: 500; text-decoration: underline; }
+a.sponsor-link:hover { color: var(--focus); }
+.sponsor-form { margin-top: 12px; }
+.sponsor-form textarea { min-height: 60px; resize: vertical; }
+.sponsor-confirm { margin-top: 12px; }
+.sponsor-confirm .row-note { flex: 1 1 160px; min-width: 0; }
+.sponsor-actions .note { flex-basis: 120px; min-width: 0; }   /* beside its button on a phone too */
+.sponsor-actions .note:empty { flex: 0 0 0; }
+.sponsor-kept { margin-top: 12px; }
+.sponsor-kept-note { margin: 4px 0 0; overflow-wrap: anywhere; }
+.sponsor-confirm .field { flex: 1 1 100%; min-width: 0; }   /* the ask's note box, on its own line */
+.sponsor-confirm textarea { min-height: 48px; resize: vertical; }
+
 .entries { margin-top: 22px; padding-top: 14px; border-top: 2px solid var(--line); }
 .entries-title { font-size: 1.3rem; }
 .entries .summary { margin-top: 10px; }
@@ -759,13 +816,35 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
 .chat-msg { padding: 8px 12px 9px; border-top: 1px solid var(--line); }
 .chat-msg:first-child { border-top: 0; }
 .chat-msg.mine { background: color-mix(in srgb, var(--focus) 10%, var(--field)); }
-.chat-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
-.chat-label { font-weight: 600; overflow-wrap: anywhere; }
-.chat-time { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
-.chat-text { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* One row per message: "Name: message" takes the width and wraps under the name; the time, and an
+   admin's x after it, stay at the right of the first line. */
+.chat-row { display: flex; align-items: baseline; gap: 0 10px; }
+.chat-line { position: relative; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }   /* relative: holds the hidden side words, so they scroll with the log */
+.chat-label { font-weight: 600; }
+.chat-text { white-space: pre-wrap; }
+.chat-time { flex: none; color: var(--muted); font-size: 0.8rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.side-santa { color: var(--side-santa); }
+.side-node { color: var(--side-node); }
+.side-admin { color: var(--side-admin); }
+.chat-legend { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 0; padding: 0; list-style: none; font-size: 0.95rem; font-weight: 600; line-height: 1.3; }
+/* An admin's delete button: a red x as tall as the row's text, so it never makes the row taller.
+   Its tooltip opens to the left, beside it: above or below it, the log's scroll box would cut it
+   off on the first and last message. A row without an x keeps its room, so the times line up. */
+.btn.chat-x { flex: none; align-self: flex-start; min-width: 28px; min-height: 28px; margin: -2px 0; color: var(--lamp-red); background: transparent; border-color: transparent; }
+.btn.chat-x:hover, .btn.chat-x:focus-visible { color: #fff; background: var(--lamp-red); border-color: var(--lamp-red); }
+.chat-x.tip::after { left: auto; right: calc(100% + 6px); bottom: auto; top: 50%; transform: translateY(-50%); white-space: nowrap; }
+.chat-log-admin .chat-row:not(:has(> .chat-x)) { padding-right: 38px; }
+/* On a phone a long message needs the width: the time gives way first, to the date over the hour. */
+@media (max-width: 520px) {
+  .chat-msg { padding-left: 8px; padding-right: 8px; }
+  .chat-row { gap: 0 6px; }
+  .chat-log-admin .chat-row:not(:has(> .chat-x)) { padding-right: 34px; }
+  .chat-time { flex: 0 1000 auto; min-width: min-content; line-height: 1.3; text-align: right; white-space: normal; }
+}
 .chat-msg.removed .chat-text { color: var(--muted); font-style: italic; }
 .chat-form { margin-top: 12px; }
 .chat-form textarea { min-height: 84px; resize: vertical; }
+.chat-form-line textarea { min-height: 44px; }
 .chat-form .action-row { margin-top: 8px; }
 .all-chats { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); }
 /* An admin on a wide screen: own chats on the left, All chats on the right, each about half. */
@@ -795,7 +874,8 @@ textarea[aria-invalid="true"] { border-color: var(--red-text); }
 /* ---------- Admin ---------- */
 
 :root { --admin-width: 1858px; }   /* the admin page width, one token. v1.3: 1800 + the 58 px the wider Address column needs. Measured at 1920 x 1080, 100% zoom, 16 Nodes with long addresses: page scrollWidth 1905 = clientWidth (Windows scrollbar included), no sideways scroll in .answers-wrap, Address 173 px. Fallback if a later change breaks that: 1800px, .answers min-width 1500px, Nameplate columns give up the 58 px. */
-.admin { max-width: var(--admin-width); margin: 12px auto 0; }   /* 1.5 times the 948 px it had (v1.1), then 10% more (1564) and 15% more at the v1.2 hands-on check */
+.admin { max-width: var(--admin-width); margin: 12px auto 0; overflow: clip; }   /* clip, not .panel's hidden: hidden makes a scroll box, and the tab bar would not stick to the window */
+/* The width: 1.5 times the 948 px it had (v1.1), then 10% more (1564) and 15% more at the v1.2 hands-on check */
 .admin h1 { font-size: 2.1rem; }
 .note.ok { color: var(--green-text); font-weight: 500; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -1034,6 +1114,9 @@ th[aria-sort="ascending"] .sort-btn::after { content: " \25B2"; opacity: 1; }
 .cc-window-body label { margin-bottom: 0; }
 .cc-window-body select { width: 100%; }
 .cc-window-text { font-weight: 500; line-height: 1.4; }
+/* Take out: what will happen, one point each, under the question. */
+.cc-window-text ul { margin: 8px 0 0; padding-left: 22px; font-weight: 400; overflow-wrap: anywhere; }
+.cc-window-text li { margin: 4px 0; }
 .cc-window-buttons { margin-top: 4px; }
 /* The Switch confirm: the Worker's three changes as a small table in the window. It is not .grid-table,
    so the 360 px card layout does not stack it; three short columns wrap their names instead. */
@@ -1072,10 +1155,37 @@ th[aria-sort="ascending"] .sort-btn::after { content: " \25B2"; opacity: 1; }
 /* Close season: what it clears and keeps, then the typed confirmation. */
 .close-season .note.caution { max-width: 70ch; margin-bottom: 12px; line-height: 1.4; }
 
-/* Roster and Control Center: two tabs, the selected one joined to its table below by the
-   panel color and marked with the red of the header's current button. */
-.admin-tabs-wrap { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--line); }
-.admin-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; border-bottom: 2px solid var(--line); }
+/* The admin tabs, the selected one joined to its panel below by the panel color and marked with the
+   red of the header's current button, and the Project Sponsor tab's Reload at the right end.
+   The bar freezes under the header once the page scrolls past it: opaque and as wide as the panel,
+   above page content (z-index 10) and below the header (20), the quick tooltips (30) and the
+   windows (top layer). It stops where the hanging bulbs end; the strip above it (::before), from
+   there up to the band, keeps the page from showing through the lights. In its usual place the
+   strip lies over the wrap's own top padding, so it is as tall. --top-h is the header's real height:
+   the band and 16 of the lights' 30 px. */
+.admin-tabs-wrap { margin-top: 16px; padding-top: 24px; border-top: 1px solid var(--line); }
+.admin-tabs-bar {
+  position: sticky;
+  top: calc(var(--top-h, 8rem) + 7px);
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin: 0 -20px 12px;      /* over the panel's side padding */
+  padding: 0 20px;
+  background: var(--panel);
+  border-bottom: 2px solid var(--line);
+}
+.admin-tabs-bar::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 100%;
+  z-index: -1;      /* under a tab's focus ring */
+  height: 24px;
+  background: var(--panel);
+  pointer-events: none;
+}
+.admin-tabs { display: flex; flex: none; flex-wrap: wrap; gap: 4px; max-width: calc(100% - 114px); }   /* Reload's room is kept on every tab and whatever its note says, so the tabs never move */
 .admin-tab {
   margin-bottom: -2px;
   padding: 8px 18px 7px;
@@ -1093,6 +1203,50 @@ th[aria-sort="ascending"] .sort-btn::after { content: " \25B2"; opacity: 1; }
   background: var(--panel);
   color: var(--text);
   box-shadow: inset 0 3px 0 var(--btn-current), 0 2px 0 var(--panel);
+}
+/* Reload, its note at its left. The two are as tall as one row of tabs whatever the note says, so the
+   bar never grows: a note of more than two lines there (sp-note-hangs, set by sponsor.js) hangs below
+   the bar's right end instead, over the page. On a phone the button is its icon alone, and the note
+   takes a line of its own in the bar. */
+.sp-tools { display: flex; flex: 1 1 0; align-items: center; justify-content: flex-end; min-width: 0; height: 37px; margin-left: 16px; padding-bottom: 5px; }
+.sp-tools .note { min-width: 0; line-height: 1.2; text-align: right; overflow-wrap: anywhere; }
+.sp-reload { flex: none; gap: 6px; margin-left: 10px; }
+.sp-reload svg { flex: none; width: 16px; height: 16px; }
+@media (max-width: 900px) {   /* one row of tabs beside Reload down to 800 px */
+  .admin-tab { padding: 8px 9px 7px; }
+}
+@media (min-width: 601px) {
+  .sp-note-hangs .note:not(:empty) {
+    position: absolute;
+    top: 100%;
+    right: 20px;
+    max-width: min(36rem, calc(100% - 40px));
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 0 0 8px 8px;
+    background: var(--panel);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    text-align: left;
+  }
+}
+@media (max-width: 660px) {
+  .admin-tab { padding: 7px 7px 6px; font-size: 1.1rem; }
+  .admin-tabs { max-width: calc(100% - 60px); }
+  .sp-reload { min-width: 34px; padding: 0; }
+  .sp-reload-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+@media (max-width: 600px) {
+  .admin-tabs-bar { flex-wrap: wrap; }
+  .admin-tabs { width: calc(100% - 40px); max-width: none; }
+  .sp-tools { display: contents; }
+  .sp-tools .note:not(:empty) { order: 3; flex: 1 0 100%; padding: 5px 0; border-top: 2px solid var(--line); text-align: left; }
+  .sp-reload { margin-bottom: 5px; margin-left: auto; }
+}
+@media (max-width: 520px) {
+  .admin-tabs-bar { margin: 0 -16px 12px; padding: 0 16px; }   /* the panel's side padding on a phone */
+}
+@media (max-width: 400px) {   /* two rows of tabs beside Reload at 360 px, not three */
+  .admin-tab { padding: 8px 6px 7px; font-size: 1rem; }
 }
 
 /* Narrow screens: every table row becomes a card, each cell labelled by its column. */
@@ -1238,3 +1392,90 @@ th[aria-sort="ascending"] .sort-btn::after { content: " \25B2"; opacity: 1; }
 .rem-copy { flex: 1 1 200px; min-width: 0; max-width: 360px; }
 .rem-copy[hidden] { display: none; }
 .rem-people tr.rem-bad .rem-email { color: var(--red-text); font-weight: 600; }
+
+/* Project Sponsor tab (v2.0): the groups (Waiting, Claimed, Bought, Sent back) with a line between
+   them, each heading in its state's color with its count, and one card per request. A card's head
+   spans it, the state at its right end. Under it, on a wide screen, the request, the point of
+   delivery and the actions have a column of their own and the rest of the width goes to the pair's
+   chat (the longer text); below 1100 px the chat goes under them. Sent back cards are greyed. */
+/* The summary table above Waiting (spec 13), as wide as its words. Numbers right-aligned, a zero
+   muted; the column and row heads in their state colors. */
+.sp-summary { max-width: 100%; margin-bottom: 20px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.sp-summary th, .sp-summary td { padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: left; line-height: 1.3; }
+.sp-summary th:first-child { padding-left: 0; max-width: 14em; overflow-wrap: break-word; }   /* breaks at spaces first */
+.sp-summary .sp-num { min-width: 4.2em; text-align: right; }
+.sp-summary .sp-num:last-child { padding-right: 0; }
+.sp-summary thead th { font-weight: 700; border-bottom-width: 2px; }
+.sp-summary tbody th { font-weight: 500; }
+.sp-summary tfoot th, .sp-summary tfoot td { font-weight: 700; border-bottom: none; }
+.sp-summary .sp-zero { color: var(--muted); }
+.sp-summary .sp-claimed { color: var(--state-claimed); }
+.sp-summary .sp-bought { color: var(--state-bought); }
+.sp-summary .sp-unclaimed { color: var(--state-waiting); font-weight: 600; }
+.sp-summary .sp-sent-back { color: var(--state-sent-back); font-weight: 600; }
+@media (max-width: 520px) {
+  .sp-summary th, .sp-summary td { padding: 4px 6px; }
+  .sp-summary .sp-num { min-width: 2.6em; }
+}
+
+.sp-group + .sp-group { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.sp-group-title { font-size: 1.4rem; }
+.sp-group[data-group="waiting"] .sp-group-title { color: var(--state-waiting); }
+.sp-group[data-group="buying"] .sp-group-title { color: var(--state-claimed); }
+.sp-group[data-group="bought"] .sp-group-title { color: var(--state-bought); }
+.sp-group[data-group="sent_back"] .sp-group-title { color: var(--state-sent-back); }
+.sp-cards { display: grid; gap: 14px; margin-top: 10px; }
+.sp-card {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px 28px;
+  padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--field);
+}
+.sp-head { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 6px 20px; }
+.sp-who { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.sp-node { font-size: 1.35rem; overflow-wrap: anywhere; }
+.sp-from { font-weight: 500; overflow-wrap: anywhere; }
+.sp-head .note { line-height: 1.3; }
+.sp-tag { flex: 0 1 auto; max-width: 50%; display: flex; align-items: baseline; gap: 9px; margin: 0; padding-right: 2px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.sp-tag .note { font-weight: 400; white-space: nowrap; }
+.sp-main { min-width: 0; }
+.sp-card .summary { margin-top: 0; }
+.sp-card .summary-row { grid-template-columns: 110px minmax(0, 1fr); }
+.sp-reason { color: var(--red-text); font-weight: 500; }
+.sp-status { display: flex; align-items: center; gap: 8px; }
+.sp-sub { font: 700 1.1rem/1.2 var(--display); margin: 0; }
+.sp-locker .sub-head { margin: 14px 0 4px; }
+.sp-locker-changed { font-weight: 600; }
+/* A point of delivery line: label, value, then the Copy note's own place and the button, so neither
+   the button nor the value moves when the note shows (its longest words take two short lines, no
+   taller than the button). On a phone the value goes under the other three. */
+.sp-copy-row { display: grid; grid-template-columns: 100px minmax(0, 1fr) 3.6rem auto; align-items: center; gap: 2px 10px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.sp-copy-label { color: var(--muted); font-weight: 600; }
+.sp-copy-value { min-width: 0; overflow-wrap: anywhere; }
+.sp-copy-value:last-child { grid-column: 2 / -1; }   /* no button in this line */
+.sp-copy-value.sp-empty::before { content: "-"; color: var(--muted); }
+.sp-copy-note { font-size: 0.9rem; line-height: 1.15; text-align: right; }
+.sp-packet { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-top: 14px; }
+.sp-field { flex: 1 1 180px; min-width: 0; }
+.sp-removal { margin-top: 12px; }
+.sp-removal .sp-asking { margin: 0; font-weight: 600; }
+.sp-ask-note { margin: 4px 0 0; overflow-wrap: anywhere; }
+.sp-removal .action-row { margin-top: 8px; }
+.sp-actions .note { flex-basis: 160px; min-width: 0; }
+.sp-actions .note:empty { flex-basis: 0; }
+.sp-chat { min-width: 0; margin-top: 6px; }
+.sp-chat .chat-scroll { margin-top: 6px; max-height: 320px; }
+.sp-chat .chat-form { margin-top: 10px; }
+.sp-group-quiet .sp-card { background: transparent; border-style: dashed; }
+.sp-group-quiet .sp-node, .sp-group-quiet .sp-from { color: var(--muted); }
+@media (min-width: 1100px) {
+  .sp-card { grid-template-columns: minmax(400px, 560px) minmax(0, 1fr); align-items: start; }
+  .sp-chat { margin-top: 0; }
+}
+@media (max-width: 520px) {
+  .sp-card { padding: 12px 10px 14px; }
+  .sp-head { flex-direction: column-reverse; align-items: stretch; }   /* the state stays at the top right, the names under it */
+  .sp-who { flex: none; }
+  .sp-tag { align-self: flex-end; max-width: 100%; }
+  .sp-card .summary-row { grid-template-columns: 1fr; }
+  .sp-copy-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .sp-copy-value, .sp-copy-value:last-child { grid-area: 2 / 1 / auto / -1; }
+}

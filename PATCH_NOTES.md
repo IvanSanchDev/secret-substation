@@ -2,6 +2,32 @@
 
 What changed in each release of the site, newest first.
 
+## 2.0 (December 15, 2026)
+
+Project Sponsor (new)
+- A Santa can ask the admins to buy their Node's gift: the new Project Sponsor box on the switchboard takes an Amazon link and an optional note. While it waits, the Santa can change it or withdraw it.
+- Admins have a new Project Sponsor tab. Each request is a card with the Node, the Santa, the link and note, the Node's point of delivery (with Copy buttons) and the pair's chat.
+- An admin claims a request before buying, then marks it Bought and sets the packet's status and pickup code there. "Release Claim" gives a claim up, "Undo bought" undoes a mistaken Bought, and "Send Project Back to Substation" returns a request to its Santa with a note they can read.
+- Once a request is claimed, the packet's status and pickup code read "Handled by Project Sponsor" for the Santa (and for an admin covering the Node). The notes stay the Santa's.
+- A Santa can ask to take back a claimed project, with an optional note, and cancel the ask. The card then says in red "Substation requesting to take back the project", and any admin answers with "Send Project Back to Substation" or "Keep Sponsorship" (with an optional note the Santa sees). After Keep Sponsorship the Santa can ask again.
+- The tab opens with a summary table: how many projects each admin has claimed and bought, how many are unclaimed and how many were sent back. Cards are grouped as Waiting, Claimed (sorted by the admin who claimed them), Bought and Sent back, each with its own color.
+- The header shows "Admin (n)" when requests are waiting for an admin.
+- When a Node gets a new Santa (Switch, Take out, Wire in), a request that is still waiting or sent back is withdrawn. A claimed or bought one stays with the Node. The Take out window now lists what will happen as bullet points, including a reminder to cancel the Amazon order when one was placed.
+- Nodes never see anything about a Project Sponsor request.
+
+Chat
+- Each message is one line: the name in its side's color (Substation red, Node green, Admins gold), then the message, with the time at the right. A small legend beside the Chat heading explains the colors.
+- Admin messages show the admin's own name. Admins delete a message with a red x at the end of its row, and the "Message as admin" box starts one line high.
+
+Admin page
+- The tab bar stays under the top banner while the page scrolls.
+
+Everywhere
+- The site tells the Dark Reader browser extension to leave it alone, so its own dark theme, the lights and the status lamps keep their colors.
+
+Behind the scenes
+- One database change that only adds: a new table for Project Sponsor requests. Nothing existing is changed.
+
 ## 1.7 (December 14, 2026)
 
 Gift limit

@@ -1,7 +1,7 @@
 // Plain words for every error code the Worker sends (and "offline" from api.js), in one place.
 // No DOM here, so Node tests can import it. A text is a string, or a function of the error's data.
-import { DRAW_MIN } from './limits.js?v=1.7';
-import { formatUntil } from './dates.js?v=1.7';
+import { DRAW_MIN } from './limits.js?v=2.0';
+import { formatUntil } from './dates.js?v=2.0';
 
 const GENERIC = 'Something went wrong on the grid. Try again in a moment.';
 
@@ -85,6 +85,20 @@ export const MESSAGES = {
   received: 'Your Node has already confirmed they received it.',
   taken_over: 'An admin has taken over as Santa for your Node. You have nothing to send this season.',
   not_covering: 'You no longer cover that Node.',
+
+  // Project Sponsor
+  buying: 'The Project Sponsor has claimed it, so the request can no longer change or be withdrawn.',
+  bought: 'The Project Sponsor already bought it, so the request can no longer change or be withdrawn.',
+  sponsored: 'The Project Sponsor has claimed this gift, so they set the status and pickup code now. Save your notes again on their own.',
+  // The Santa's Ask to take back the project, refused. Not `not_claimed`: that one is sign in's, above.
+  sponsor_not_claimed: 'The Project Sponsor no longer has it claimed. This is how it stands now.',
+  sponsor_shipped: 'The packet already moved or has a pickup code, so the purchase cannot be undone.',
+  // Admin: a Project Sponsor card that was out of date (the tab reads the requests again)
+  changed: 'The Santa changed this request. Check it again.',
+  gone: 'That request is gone: its Santa withdrew it, an admin deleted it, or the loop changed. If you placed the Amazon order, cancel or return it.',
+  wrong_state: 'That request moved on since you looked. Here it is as it is now.',
+  not_claimer: 'Another admin claimed this one. Only they can mark it Bought, or send it back while its Substation is not asking to take it back.',
+  not_asked: 'The Substation is no longer asking to take back this project. Here it is as it is now.',
 
   // Chat
   not_in_chat: 'This chat is no longer yours. The page now shows your chats as they are.',

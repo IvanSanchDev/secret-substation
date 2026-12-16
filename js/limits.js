@@ -30,10 +30,21 @@ export const LIMITS = {
   // A saved reminder text (admin Email Reminders tab): its subject and its message.
   reminderSubjectMax: 150,
   reminderBodyMax: 1000,
+  // Project Sponsor (v2.0): the Amazon link, the Santa's note to the admins, an admin's reason for sending back.
+  sponsorUrlMax: 500,
+  sponsorNoteMax: 300,
+  sponsorReasonMax: 200,
 };
 
 // The reminder texts an admin can save, one per kind of reminder.
 export const REMINDER_KEYS = ['generating', 'unread', 'notAnswered'];
+
+// The states of a Project Sponsor request, in the order it moves through them.
+export const SPONSOR_STATES = ['waiting', 'sent_back', 'buying', 'bought'];
+
+// The request states in which the Project Sponsor, not the Santa, has the packet: Claimed (stored
+// `buying`) and Bought. Its status and pickup code are theirs then, and the Santa cannot withdraw.
+export const SPONSOR_LOCKED = ['buying', 'bought'];
 
 // A packet's status keys, in the order a packet moves through them. The keys stay as stored;
 // the words are in status.js ("energized" reads Received).
@@ -258,4 +269,60 @@ export function cleanPacket(body) {
   text('pickupCode', LIMITS.pickupCodeMax, `Keep the pickup code to ${LIMITS.pickupCodeMax} characters or fewer.`);
   text('notes', LIMITS.packetNotesMax, `Keep the notes to ${LIMITS.packetNotesMax} characters or fewer.`);
   return { ok: Object.keys(errors).length === 0, value, errors };
+}
+
+const SPONSOR_URL_ERROR = 'Paste an Amazon link (amazon.com, a.co or amzn.to).';
+
+// An Amazon link: https only, no user name or password, host amazon.com, a subdomain of it, a.co
+// or amzn.to, and no whitespace inside (the ends are trimmed first).
+export function isAmazonUrl(raw) {
+  if (typeof raw !== 'string') return false;
+  const text = raw.trim();
+  if (!text || /\s/.test(text)) return false;
+  let url;
+  try {
+    url = new URL(text);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:' || url.username || url.password) return false;
+  const host = url.hostname.toLowerCase();
+  return host === 'amazon.com' || host.endsWith('.amazon.com') || host === 'a.co' || host === 'amzn.to';
+}
+
+// A Project Sponsor request from the Santa: the Amazon link (required) and a note for the admins
+// (optional, null when empty). Answers { ok: true, value: { url, note } } or { ok: false, errors: { url?, note? } }.
+export function cleanSponsor(body) {
+  const b = body && typeof body === 'object' ? body : {};
+  const errors = {};
+  const url = trim(b.url);
+  if (!isAmazonUrl(url)) errors.url = SPONSOR_URL_ERROR;
+  else if (url.length > LIMITS.sponsorUrlMax) errors.url = `Keep the link to ${LIMITS.sponsorUrlMax} characters or fewer.`;
+  const note = cleanText(typeof b.note === 'string' ? b.note : '', 0, LIMITS.sponsorNoteMax, '',
+    `Keep the note to ${LIMITS.sponsorNoteMax} characters or fewer.`);
+  if (!note.ok) errors.note = note.error;
+  if (Object.keys(errors).length) return { ok: false, errors };
+  return { ok: true, value: { url, note: note.value || null } };
+}
+
+// What a note that is not text (a number, a list) answers.
+const NOTE_TEXT_ERROR = 'Write the note as text.';
+
+// An optional short note (hands-on round 2): the Santa's with an ask to take back the project, the
+// admin's with Keep Sponsorship. Trimmed; absent or blank is null; at most LIMITS.sponsorReasonMax
+// characters; anything but text is refused with its own words. Answers { ok: true, value } or
+// { ok: false, error }.
+export function cleanShortNote(raw) {
+  if (raw === undefined || raw === null) return { ok: true, value: null };
+  if (typeof raw !== 'string') return { ok: false, error: NOTE_TEXT_ERROR };
+  const longMsg = `Keep the note to ${LIMITS.sponsorReasonMax} characters or fewer.`;
+  const c = cleanText(raw, 0, LIMITS.sponsorReasonMax, '', longMsg);
+  return c.ok ? { ok: true, value: c.value || null } : { ok: false, error: c.error };
+}
+
+// An admin's reason for sending a request back: required, at most LIMITS.sponsorReasonMax characters.
+export function cleanSendBack(raw) {
+  const c = cleanText(raw, 1, LIMITS.sponsorReasonMax, 'Write a reason first.',
+    `Keep the reason to ${LIMITS.sponsorReasonMax} characters or fewer.`);
+  return c.ok ? { ok: true, value: c.value } : { ok: false, error: c.error };
 }

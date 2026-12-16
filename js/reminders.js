@@ -2,7 +2,7 @@
 // tests can import it. Each list becomes one mailto link (recipients in BCC) the admin sends from
 // their own mail app; the app sends nothing. The wording never names a Node or a Santa.
 
-import { PACKET_STATUSES, REMINDER_KEYS, cleanEmail } from './limits.js?v=1.7';
+import { PACKET_STATUSES, REMINDER_KEYS, SPONSOR_LOCKED, cleanEmail } from './limits.js?v=2.0';
 
 const GENERATING = PACKET_STATUSES[0]; // the first status: a packet not yet shipped
 
@@ -28,10 +28,13 @@ export function reminderLists(data, siteUrl) {
   const link = String(siteUrl ?? '');
   const drawn = !!data && data.phase !== 'signup';
   // A packet still Generating: its acting Santa is the one to nudge, unless an admin covers the
-  // Node (the covering admin is left out).
+  // Node (the covering admin is left out) or the Project Sponsor is buying or bought the Node's
+  // gift (v2.0: the admins move that packet, and the Santa's switchboard refuses a status change).
+  // `sponsor` on a person's row is the state of the request with them as the Node.
   const sending = new Set();
   for (const p of people) {
-    if (p.receiving && p.receiving.status === GENERATING && !p.covered && p.santaId != null) sending.add(p.santaId);
+    if (p.receiving && p.receiving.status === GENERATING && !p.covered && p.santaId != null
+      && !SPONSOR_LOCKED.includes(p.sponsor)) sending.add(p.santaId);
   }
   const spec = {
     generating: {

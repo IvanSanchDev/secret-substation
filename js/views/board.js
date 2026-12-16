@@ -2,14 +2,14 @@
 // draw: each Node in the draw with their energy packet's status lamp, and the totals.
 // Never shows lockers, nameplate data or codes (the Worker never sends them). Santas show only
 // when the Worker sends them, which it does for a signed-in admin alone.
-import { h, fill, plural } from '../dom.js?v=1.7';
-import { plateWords } from '../limits.js?v=1.7';
-import { api } from '../api.js?v=1.7';
-import * as store from '../store.js?v=1.7';
-import { statusLabel, statusLamp, statusCounts } from '../status.js?v=1.7';
-import { formatDrawDate } from '../dates.js?v=1.7';
-import { lamp } from './lamp.js?v=1.7';
-import { loadErrorBand } from './band.js?v=1.7';
+import { h, fill, plural } from '../dom.js?v=2.0';
+import { plateWords } from '../limits.js?v=2.0';
+import { api } from '../api.js?v=2.0';
+import * as store from '../store.js?v=2.0';
+import { statusLabel, statusLamp, statusCounts } from '../status.js?v=2.0';
+import { formatDrawDate } from '../dates.js?v=2.0';
+import { lamp } from './lamp.js?v=2.0';
+import { loadErrorBand } from './band.js?v=2.0';
 
 // The studio label above the title, as on Pulse Check's start page (shown in capitals by CSS).
 function presents() {

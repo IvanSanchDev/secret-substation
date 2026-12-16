@@ -1,8 +1,8 @@
 // Shared form pieces: a labelled text field with its counter and error note, marking a form's
 // field errors and the words for a failed save, and the one-step confirm row (a question, Yes
 // and Cancel, and a note).
-import { h, fill, setNote } from '../dom.js?v=1.7';
-import { messageFor } from '../messages.js?v=1.7';
+import { h, fill, setNote } from '../dom.js?v=2.0';
+import { messageFor } from '../messages.js?v=2.0';
 
 // A labelled text field. Beside the label sits its note (id `${id}-note`): the counter, shown
 // from 80% of `max` and marked "over" past it, then the field's error. Typing clears the error.
@@ -63,6 +63,15 @@ export function markErrors(fields, errors, order = Object.keys(fields)) {
   return other ? String(errors[other]) : null;
 }
 
+// Reads one words box (a textField) through `clean` (cleanSendBack, cleanShortNote: { ok, value }
+// or { ok: false, error }): a problem is marked on the box, which takes the focus. Answers
+// { ok: true, value } or { ok: false }.
+export function cleanNoteField(field, clean) {
+  const c = clean(field.control.value);
+  markErrors({ field }, c.ok ? {} : { field: c.error });
+  return c.ok ? { ok: true, value: c.value } : { ok: false };
+}
+
 // The words for a failed save of a form: for a Worker `invalid` with field errors, the fields
 // are marked (markErrors) and the words are a message for a key with no field, else "Fix the
 // marked fields to save."; any other error gives its own words.
@@ -73,10 +82,12 @@ export function formErrorText(fields, err) {
 }
 
 // A one-step confirm in place of the controls it asks about: the question (read out at once),
-// the Yes and Cancel buttons, then the note for the result.
-export function confirmRow({ question, yes, cancel, note = null, className = '' }) {
+// then `field` when the answer takes words (a textField's el, on its own line), the Yes and Cancel
+// buttons, then the note for the result.
+export function confirmRow({ question, yes, cancel, note = null, className = '', field = null }) {
   return h('div', { class: className ? `confirm ${className}` : 'confirm' },
     h('span', { class: 'confirm-text', role: 'alert' }, question),
+    field,
     h('span', { class: 'confirm-buttons' }, yes, cancel),
     note);
 }

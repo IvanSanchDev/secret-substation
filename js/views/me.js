@@ -1,17 +1,17 @@
 // Your switchboard: answer Yes or No, enter nameplate data and a point of delivery, review it.
 // After the draw: the Santa half and the Node half (views/packets.js), and your entries.
-import { h, fill, setNote } from '../dom.js?v=1.7';
-import { api } from '../api.js?v=1.7';
-import { MESSAGES } from '../messages.js?v=1.7';
-import { makeRunner } from '../runner.js?v=1.7';
-import { cleanSignup, LIMITS, plateWords, giftDollars } from '../limits.js?v=1.7';
-import * as store from '../store.js?v=1.7';
-import { formatDrawDate } from '../dates.js?v=1.7';
-import { lamp } from './lamp.js?v=1.7';
-import { loadErrorBand } from './band.js?v=1.7';
-import { textField, markErrors, formErrorText } from './fields.js?v=1.7';
-import { lockerMapUrl, lockerSearchUrl } from '../lockermap.js?v=1.7';
-import { renderSending, renderReceiving, renderCovering } from './packets.js?v=1.7';
+import { h, fill, setNote } from '../dom.js?v=2.0';
+import { api } from '../api.js?v=2.0';
+import { MESSAGES } from '../messages.js?v=2.0';
+import { makeRunner } from '../runner.js?v=2.0';
+import { cleanSignup, LIMITS, plateWords, giftDollars } from '../limits.js?v=2.0';
+import * as store from '../store.js?v=2.0';
+import { formatDrawDate } from '../dates.js?v=2.0';
+import { lamp } from './lamp.js?v=2.0';
+import { loadErrorBand } from './band.js?v=2.0';
+import { textField, markErrors, formErrorText } from './fields.js?v=2.0';
+import { lockerMapUrl, lockerSearchUrl } from '../lockermap.js?v=2.0';
+import { renderSending, renderReceiving, renderCovering } from './packets.js?v=2.0';
 
 const FACT_LABELS = ['Fun fact or something you like', 'Another fun fact or favorite', 'One more: a hobby, a treat, a wish'];
 
@@ -55,14 +55,19 @@ export function renderMe({ go, refreshHeader }) {
       h('span', { class: 'band-side' }, switchBtn));
   }
 
-  // `coverNote`: shown in "Nodes you cover" after this redraw (a Node was handed back meanwhile);
-  // any other redraw clears it.
+  // `coverNote`: shown in "Nodes you cover" after this redraw (a Node was handed back meanwhile,
+  // or the Project Sponsor claimed a gift there); any other redraw clears it. `sponsorNote`: shown
+  // once in the Project Sponsor box after this redraw (why the switchboard was read again: the request
+  // moved on meanwhile).
   let coverNote = '';
-  function setMe(next, note = '') {
+  let sponsorNote = '';
+  function setMe(next, note = '', sponsorNext = '') {
     me = next;
     coverNote = note;
+    sponsorNote = sponsorNext;
     store.saveSession({ me });
-    refreshHeader({ unread: me.chatUnread });
+    // A member's view has no sponsorWaiting: read as 0 (the Admin button is hidden for them anyway).
+    refreshHeader({ unread: me.chatUnread, sponsorWaiting: me.sponsorWaiting ?? 0 });
     drawBand();
     screen = homeScreen();
     draw();
@@ -95,7 +100,7 @@ export function renderMe({ go, refreshHeader }) {
   // An admin's "Nodes you cover" (also when the last one just went, to say so), or nothing.
   function coveringSection() {
     return coveredIds(me).length || coverNote
-      ? renderCovering(me, { onChange: packetChanged, run, note: coverNote })
+      ? renderCovering(me, { onChange: packetChanged, run, reload: (note) => load(null, '', note), note: coverNote })
       : null;
   }
 
@@ -180,7 +185,11 @@ export function renderMe({ go, refreshHeader }) {
   // there is no No any more).
   function drawSwitchboard() {
     const opts = { onChange: packetChanged, run };
-    const sendingHalf = me.sending ? renderSending(me, opts) : null;
+    const said = sponsorNote;
+    sponsorNote = '';
+    const sendingHalf = me.sending
+      ? renderSending(me, { ...opts, reload: (note) => load(null, note), sponsorNote: said })
+      : null;
     const receivingHalf = me.receiving ? renderReceiving(me, opts) : null;
     const entries = h('div', { class: 'entries' },
       h('h3', { class: 'entries-title' }, 'Your entries'),
@@ -323,10 +332,13 @@ export function renderMe({ go, refreshHeader }) {
     if (covers) body.append(covers);
   }
 
-  async function load() {
+  // Reads the switchboard again (also the runner's onStale, which passes the error first).
+  // `note`: words for the Project Sponsor box once it is drawn again; `forCover`: words for "Nodes
+  // you cover".
+  async function load(_err, note = '', forCover = '') {
     fill(band, h('span', { class: 'band-note' }, 'Reading your switchboard...'));
     try {
-      setMe(await api.get('/api/me'));
+      setMe(await api.get('/api/me'), forCover, note);
     } catch (err) {
       if (!err.handled) loadErrorBand(band, err, load);
     }
